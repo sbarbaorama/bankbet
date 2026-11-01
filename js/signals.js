@@ -3,7 +3,7 @@
 // Formato del link (tutti i parametri sono facoltativi):
 //   https://sbarbaorama.github.io/bankbet/#new?src=totalcorner&ev=Inter%20-%20Milan&comp=Serie%20A
 //     &sport=Calcio&mkt=Prossimo%20gol&sel=Inter&odds=1.85&prob=62.5&date=2026-10-19&tags=live&note=...&book=Snai
-//     &ref=tc:12345   riferimento della partita (bw:, tc:, bb:, vb:): serve alla VM per chiudere da sola la scommessa
+//     &ref=tc:12345   riferimento della partita (bw:, tc:, bb:, vb:; nelle multiple anche per selezione): serve alla VM per chiudere da sola la scommessa
 
 const clip = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const numOrEmpty = (s) => {
@@ -12,7 +12,7 @@ const numOrEmpty = (s) => {
 };
 const isoDate = (s) => (/^\d{4}-\d{2}-\d{2}/.test(String(s || '')) ? String(s).slice(0, 10) : '');
 
-export const SOURCES = { totalcorner: 'TotalCorner', betwin: 'Betwin', basketbet: 'BasketBet', volleybet: 'VolleyBet', incolla: 'Testo incollato' };
+export const SOURCES = { totalcorner: 'TotalCorner', betwin: 'Betwin', basketbet: 'BasketBet', volleybet: 'VolleyBet', mista: 'Bolletta mista', incolla: 'Testo incollato' };
 
 export function fromParams(params) {
   const g = (k) => params.get(k);

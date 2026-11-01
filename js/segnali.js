@@ -1,4 +1,4 @@
-// Scheda Segnali: pronostici di betting_max (Betwin, TotalCorner, BasketBet, VolleyBet) e stato della VM.
+// Scheda Segnali: pronostici di betting_max (Betwin, TotalCorner, BasketBet, VolleyBet, bolletta mista) e stato della VM.
 //
 // La VM scrive pronostici.json e stato.json nello stesso repository privato della sincronizzazione
 // (stesso utente, repository, branch e token): qui si leggono soltanto, mai si scrivono.
@@ -18,6 +18,7 @@ const PROJECTS = {
   totalcorner: { label: 'TotalCorner', short: 'TotalCorner', color: 'var(--s2)', desc: 'calcio live' },
   basketbet: { label: 'BasketBet', short: 'Basket', color: 'var(--s4)', desc: 'NBA' },
   volleybet: { label: 'VolleyBet', short: 'Volley', color: 'var(--s5)', desc: 'pallavolo' },
+  mista: { label: 'Bolletta mista', short: 'Mista', color: 'var(--s7)', desc: 'calcio + basket + volley' },
 };
 const ESITO = { won: ['✓', 'pos', 'centrato'], lost: ['✗', 'neg', 'sbagliato'], void: ['–', 'muted', 'nullo'] };
 const PERIODS = [['7', '7 gg'], ['30', '30 gg'], ['90', '3 mesi'], ['tutto', 'Tutto']];
@@ -25,6 +26,7 @@ const JOB_LABEL = {
   'betwin-previsioni': 'Betwin previsioni', 'betwin-prepartita': 'Betwin pre-partita', 'betwin-risultati': 'Betwin risultati',
   'basket-previsioni': 'Basket previsioni', 'basket-prepartita': 'Basket pre-partita', 'basket-verifica': 'Basket verifica',
   'volley-previsioni': 'Volley previsioni', 'volley-verifica': 'Volley verifica',
+  'basket-risultati': 'Basket risultati notte', 'bolletta-mista': 'Bolletta mista',
   'bankbet-esiti': 'Esiti BankBet', monitor: 'Monitoraggio', backup: 'Backup', manutenzione: 'Manutenzione',
 };
 const PART_LABEL = { totalcorner: 'TotalCorner', 'bot-betwin': 'Bot Betwin', 'bot-basketbet': 'Bot BasketBet' };
@@ -250,7 +252,7 @@ function itemCard(item, bets) {
   }
   const c = item.scelte[0];
   const right = [hhmm(item.quando), c.quota_agg_ora ? `quota agg. ${hhmm(c.quota_agg_ora)}` : ''].filter(Boolean).join(' · ');
-  const odds = c.quota ? `<b class="sg-odds">@${fmtOdds(c.quota_agg || c.quota)}</b>${c.quota_agg ? ` <s class="sg-old" title="quota del mattino">${fmtOdds(c.quota)}</s>` : ''}`
+  const odds = c.quota ? `<b class="sg-odds"${item.con_volley ? ' title="quota stimata: il volley non ha quota"' : ''}>@${item.con_volley ? '≈' : ''}${fmtOdds(c.quota_agg || c.quota)}</b>${c.quota_agg ? ` <s class="sg-old" title="quota del mattino">${fmtOdds(c.quota)}</s>` : ''}`
     : c.quota_equa ? `<span class="sg-old" title="1/probabilità del modello: conviene solo una quota più alta">quota equa ${fmtOdds(c.quota_equa)}</span>`
       : '<span class="sg-old">quota da inserire</span>';
   const what = item.tipo === 'bolletta' ? esc(c.etichetta) : `${esc(c.mercato)} · ${esc(c.selezione)}`;
@@ -370,10 +372,12 @@ function renderRend() {
         ${rows || '<div class="hint">Nessuna giocata chiusa.</div>'}</div>`;
     }
     const hit = r.chiusi ? Math.round((r.centrati / r.chiusi) * 100) : null;
+    const split = k === 'mista' ? ['con_volley', 'senza_volley'].filter((x) => r[x]?.chiusi)
+      .map((x) => `${x === 'con_volley' ? 'con volley' : 'senza volley'} ${r[x].centrati}/${r[x].chiusi}`).join(' · ') : '';
     return `<div class="card stack">${head}
       <div class="sg-kpis">${kpi('Pronostici', r.pronostici)}${kpi('Centrati', pct(hit))}${kpi('ROI', r.roi == null ? '–' : `${sgn(r.roi)}%`, cls(r.roi))}${kpi('CLV', r.clv == null ? '–' : `${sgn(r.clv)}%`, 'ev')}</div>
       ${spark(r.serie, meta.color)}
-      <div class="hint">${r.chiusi} chiusi · profitto ${sgn(r.profitto, 2)} u${r.clv_n ? ` · CLV su ${r.clv_n}` : ''}</div></div>`;
+      <div class="hint">${r.chiusi} chiusi · profitto ${sgn(r.profitto, 2)} u${r.clv_n ? ` · CLV su ${r.clv_n}` : ''}${split ? `<br>Vinte ${split}${k === 'mista' ? ' · con il volley la quota è stimata' : ''}` : ''}</div></div>`;
   }).join('');
   return `<div class="spread">${seg}</div>
     <div class="hint">Rendimento dei pronostici, 1 unità sulla quota segnalata. Le tue giocate sono in <a href="#stats">Statistiche</a>.</div>
