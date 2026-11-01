@@ -1,4 +1,4 @@
-// Scheda Segnali: pronostici di betting_max (Betwin, TotalCorner, BasketBet) e stato della VM.
+// Scheda Segnali: pronostici di betting_max (Betwin, TotalCorner, BasketBet, VolleyBet) e stato della VM.
 //
 // La VM scrive pronostici.json e stato.json nello stesso repository privato della sincronizzazione
 // (stesso utente, repository, branch e token): qui si leggono soltanto, mai si scrivono.
@@ -17,12 +17,14 @@ const PROJECTS = {
   betwin: { label: 'Betwin', short: 'Betwin', color: 'var(--s1)', desc: 'calcio pre-partita' },
   totalcorner: { label: 'TotalCorner', short: 'TotalCorner', color: 'var(--s2)', desc: 'calcio live' },
   basketbet: { label: 'BasketBet', short: 'Basket', color: 'var(--s4)', desc: 'NBA' },
+  volleybet: { label: 'VolleyBet', short: 'Volley', color: 'var(--s5)', desc: 'pallavolo' },
 };
 const ESITO = { won: ['✓', 'pos', 'centrato'], lost: ['✗', 'neg', 'sbagliato'], void: ['–', 'muted', 'nullo'] };
 const PERIODS = [['7', '7 gg'], ['30', '30 gg'], ['90', '3 mesi'], ['tutto', 'Tutto']];
 const JOB_LABEL = {
   'betwin-previsioni': 'Betwin previsioni', 'betwin-prepartita': 'Betwin pre-partita', 'betwin-risultati': 'Betwin risultati',
   'basket-previsioni': 'Basket previsioni', 'basket-prepartita': 'Basket pre-partita', 'basket-verifica': 'Basket verifica',
+  'volley-previsioni': 'Volley previsioni', 'volley-verifica': 'Volley verifica',
   'bankbet-esiti': 'Esiti BankBet', monitor: 'Monitoraggio', backup: 'Backup', manutenzione: 'Manutenzione',
 };
 const PART_LABEL = { totalcorner: 'TotalCorner', 'bot-betwin': 'Bot Betwin', 'bot-basketbet': 'Bot BasketBet' };
@@ -248,7 +250,9 @@ function itemCard(item, bets) {
   }
   const c = item.scelte[0];
   const right = [hhmm(item.quando), c.quota_agg_ora ? `quota agg. ${hhmm(c.quota_agg_ora)}` : ''].filter(Boolean).join(' · ');
-  const odds = c.quota ? `<b class="sg-odds">@${fmtOdds(c.quota_agg || c.quota)}</b>${c.quota_agg ? ` <s class="sg-old" title="quota del mattino">${fmtOdds(c.quota)}</s>` : ''}` : '<span class="sg-old">quota da inserire</span>';
+  const odds = c.quota ? `<b class="sg-odds">@${fmtOdds(c.quota_agg || c.quota)}</b>${c.quota_agg ? ` <s class="sg-old" title="quota del mattino">${fmtOdds(c.quota)}</s>` : ''}`
+    : c.quota_equa ? `<span class="sg-old" title="1/probabilità del modello: conviene solo una quota più alta">quota equa ${fmtOdds(c.quota_equa)}</span>`
+      : '<span class="sg-old">quota da inserire</span>';
   const what = item.tipo === 'bolletta' ? esc(c.etichetta) : `${esc(c.mercato)} · ${esc(c.selezione)}`;
   const prob = c.prob ? ` · prob ${Math.round(c.prob)}%` : '';
   const reg = isRegistered(c, bets);
@@ -354,6 +358,17 @@ function renderRend() {
       }).join('');
       return `<div class="card stack">${head}<div class="hint"><b>${r.segnali}</b> segnali · % centrati per scelta (i segnali non hanno quota live)</div>${rows || '<div class="hint">Nessun segnale chiuso.</div>'}</div>`;
     }
+    if (k === 'volleybet') {
+      const hitV = r.chiusi ? Math.round((r.centrati / r.chiusi) * 100) : null;
+      const rows = Object.values(r.mercati || {}).map((s) => {
+        const p = s.chiusi ? Math.round((s.centrati / s.chiusi) * 100) : null;
+        return `<div class="sg-bar"><span>${esc(s.etichetta)}</span><span class="bar" role="img" aria-label="${p ?? 0}% centrate"><span style="width:${p ?? 0}%;background:${meta.color}"></span></span><b class="big-num">${pct(p)}</b><small class="muted">${s.centrati}/${s.chiusi} · prev. ${Math.round(s.previsti)}%</small></div>`;
+      }).join('');
+      return `<div class="card stack">${head}
+        <div class="sg-kpis">${kpi('Giocate', r.pronostici)}${kpi('Centrate', pct(hitV))}${kpi('Previste', r.previsti == null ? '–' : `${Math.round(r.previsti)}%`)}${kpi('Chiuse', r.chiusi)}</div>
+        <div class="hint">Senza quote: % di giocate centrate contro la probabilità media del modello. Se le centrate restano sotto le previste, il modello è troppo ottimista.</div>
+        ${rows || '<div class="hint">Nessuna giocata chiusa.</div>'}</div>`;
+    }
     const hit = r.chiusi ? Math.round((r.centrati / r.chiusi) * 100) : null;
     return `<div class="card stack">${head}
       <div class="sg-kpis">${kpi('Pronostici', r.pronostici)}${kpi('Centrati', pct(hit))}${kpi('ROI', r.roi == null ? '–' : `${sgn(r.roi)}%`, cls(r.roi))}${kpi('CLV', r.clv == null ? '–' : `${sgn(r.clv)}%`, 'ev')}</div>
@@ -395,6 +410,11 @@ function renderVm() {
   const q = st.quota_api || {};
   const qLow = st.problemi.some((p) => p.chiave === 'quota-api');
   tiles.push(`<div class="kpi"><div class="label">API-Football oggi</div><div class="sg-tile ${qLow ? 'neg' : ''}">${q.rimaste == null ? '–' : `${q.rimaste} / ${q.limite} rimaste`}</div></div>`);
+  const hq = st.quota_highlightly;
+  if (hq && hq.rimaste != null) {
+    const hLow = st.problemi.some((p) => p.chiave === 'quota-highlightly');
+    tiles.push(`<div class="kpi"><div class="label">Highlightly ${hq.oggi ? 'oggi' : 'ultimo giro'}</div><div class="sg-tile ${hLow ? 'neg' : ''}">${hq.rimaste} / ${hq.limite} rimaste</div></div>`);
+  }
   const r = st.risorse || {};
   const res = `<div class="card stack"><h3>Risorse</h3>
     ${meter('Disco', r.disco_pct, st.problemi.some((p) => p.chiave === 'disco'))}
