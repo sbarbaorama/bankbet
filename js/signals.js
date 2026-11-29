@@ -28,6 +28,7 @@ export function fromParams(params) {
     bookmaker: clip(g('book'), 40),
     odds: odds > 1 ? odds : '',
     prob: prob > 0 && prob < 100 ? prob : '',
+    stake: numOrEmpty(g('stake')),
     tags: clip(g('tags'), 120),
     notes: clip(g('note'), 400),
     ref: clip(g('ref'), 60),
