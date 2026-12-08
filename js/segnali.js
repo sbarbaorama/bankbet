@@ -161,6 +161,11 @@ function isRegistered(choice, bets) {
   return bets.some((b) => norm(b.event) === norm(p.ev) && norm(b.selection) === norm(p.sel) && (b.date || '') >= (p.date || ''));
 }
 
+// Inizio del pronostico: l'orario della partita o, per una bolletta, della prima selezione ('' se ignoto).
+function startTime(item) {
+  return [item.quando, ...(item.selezioni || []).map((s) => s.quando)].filter(Boolean).sort()[0] || '';
+}
+
 function decided(item) {
   if (item.progetto === 'totalcorner') return item.finita || item.scelte.every((c) => c.esito);
   return item.scelte.every((c) => c.esito);
@@ -284,7 +289,7 @@ function closedRow(item, bets) {
     const q = c.quota_agg || c.quota;
     detail = `${item.tipo === 'bolletta' ? esc(c.etichetta) : esc(c.selezione)}${q ? ` @${fmtOdds(q)}` : ''}`;
     const e = ESITO[c.esito];
-    right = e ? `<span class="${e[1]}">${e[0]}${item.risultato ? ` ${esc(item.risultato)}` : ` ${e[2]}`}</span>` : '<span class="muted">in attesa</span>';
+    right = e ? `<span class="${e[1]}">${e[0]}${item.risultato ? ` ${esc(item.risultato)}` : ` ${e[2]}`}</span>` : '<span class="muted">in corso</span>';
   }
   const reg = item.scelte.some((x) => isRegistered(x, bets));
   return `<div class="sg-row"><span class="sg-row-l">${projDot(item.progetto)}<b>${esc(item.evento)}</b> <span class="muted">· ${detail}</span>${reg ? ' <span class="sg-mine" title="registrata in BankBet">●</span>' : ''}</span><span class="sg-row-r">${right}</span></div>`;
@@ -298,8 +303,11 @@ function renderFeed() {
   const sel = items.filter((p) => ui.filter === 'all' || p.progetto === ui.filter);
   const today = localIso().slice(0, 10);
   const minDay = localIso(new Date(Date.now() - (ui.days - 1) * 864e5)).slice(0, 10);
+  // In evidenza solo TotalCorner live e i pronostici non ancora cominciati: una partita (o la prima
+  // selezione di una bolletta) già iniziata passa nell'elenco compatto del giorno, in attesa dell'esito.
+  const now = localIso();
   const live = sel.filter((p) => p.progetto === 'totalcorner' && p.acceso);
-  const open = sel.filter((p) => !live.includes(p) && !decided(p) && (p.giorno >= today || (p.quando || '') >= localIso(new Date(Date.now() - 6 * 36e5))))
+  const open = sel.filter((p) => p.progetto !== 'totalcorner' && !decided(p) && (startTime(p) ? startTime(p) > now : p.giorno >= today))
     .sort((a, b) => (a.quando || '').localeCompare(b.quando || ''));
   const closed = sel.filter((p) => !live.includes(p) && !open.includes(p) && p.giorno >= minDay)
     .sort((a, b) => (b.quando || '').localeCompare(a.quando || ''));
