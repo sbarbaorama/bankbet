@@ -1,6 +1,6 @@
 // Grafici su canvas (linea interattiva e barre), con supporto HiDPI e tema.
 
-const FONT = '"IBM Plex Sans", system-ui, sans-serif';
+const FONT = '"Geist Mono", ui-monospace, monospace';
 
 function setup(canvas) {
   const dpr = window.devicePixelRatio || 1;

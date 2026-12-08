@@ -1,0 +1,579 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-08T20:10:31+00:00",
+  "title": "Design System: BankBet",
+  "extensions": {
+    "colorMeta": {
+      "graphite-ground": {
+        "role": "neutral",
+        "displayName": "Graphite Ground",
+        "canonical": "#0D1117",
+        "cssVar": "--bg",
+        "lightTheme": "#F6F8FA",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232528",
+          "#3F4247",
+          "#5D6268",
+          "#7D838B",
+          "#A1A5AC",
+          "#C6C9CF",
+          "#ECEFF2"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#151A22",
+        "cssVar": "--surface",
+        "lightTheme": "#FFFFFF",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232529",
+          "#3F4248",
+          "#5C626A",
+          "#7C838D",
+          "#A0A5AE",
+          "#C5C9D0",
+          "#ECEFF3"
+        ]
+      },
+      "panel-raised": {
+        "role": "neutral",
+        "displayName": "Panel Raised",
+        "canonical": "#1B212B",
+        "cssVar": "--surface-2",
+        "lightTheme": "#EFF2F5",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#22252A",
+          "#3E4249",
+          "#5C626B",
+          "#7B838F",
+          "#9FA5B0",
+          "#C4C9D2",
+          "#EBEFF5"
+        ]
+      },
+      "panel-sunken": {
+        "role": "neutral",
+        "displayName": "Panel Sunken",
+        "canonical": "#10151C",
+        "cssVar": "--surface-3",
+        "lightTheme": "#F6F8FA",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232529",
+          "#3F4248",
+          "#5C6269",
+          "#7C838C",
+          "#A0A5AD",
+          "#C5C9D0",
+          "#ECEFF3"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#262C36",
+        "cssVar": "--border",
+        "lightTheme": "#D0D7DE",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232529",
+          "#3E4249",
+          "#5C626B",
+          "#7C838F",
+          "#9FA5AF",
+          "#C5C9D1",
+          "#EBEFF4"
+        ]
+      },
+      "hairline-strong": {
+        "role": "neutral",
+        "displayName": "Hairline Strong",
+        "canonical": "#353C47",
+        "cssVar": "--border-2",
+        "lightTheme": "#B9C1CA",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#22252A",
+          "#3E4249",
+          "#5B626B",
+          "#7B838F",
+          "#9FA5B0",
+          "#C4C9D2",
+          "#EBEFF5"
+        ]
+      },
+      "row-rule": {
+        "role": "neutral",
+        "displayName": "Row Rule",
+        "canonical": "#21262D",
+        "cssVar": "--grid",
+        "lightTheme": "#E4E8EC",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232528",
+          "#3F4247",
+          "#5D6268",
+          "#7D838B",
+          "#A0A5AD",
+          "#C5C9CF",
+          "#ECEFF3"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#E6EDF3",
+        "cssVar": "--text",
+        "lightTheme": "#1F2328",
+        "tonalRamp": [
+          "#0A0B0C",
+          "#232527",
+          "#3F4245",
+          "#5D6266",
+          "#7D8388",
+          "#A1A6AA",
+          "#C6CACD",
+          "#ECEFF1"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Ink Soft",
+        "canonical": "#C9D1D9",
+        "cssVar": "--text-2",
+        "lightTheme": "#31373D",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#232528",
+          "#3E4247",
+          "#5C6268",
+          "#7C838A",
+          "#A0A6AC",
+          "#C5CACF",
+          "#EBEFF2"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#8B949E",
+        "cssVar": "--muted",
+        "lightTheme": "#59636E",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#222529",
+          "#3E4348",
+          "#5B626A",
+          "#7B838D",
+          "#9FA6AE",
+          "#C4CAD0",
+          "#EBEFF3"
+        ]
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint",
+        "canonical": "#7D8590",
+        "cssVar": "--faint",
+        "lightTheme": "#636C76",
+        "tonalRamp": [
+          "#0A0B0D",
+          "#222529",
+          "#3E4249",
+          "#5C626A",
+          "#7B838E",
+          "#9FA6AF",
+          "#C4CAD1",
+          "#EBEFF4"
+        ]
+      },
+      "keyword-blue": {
+        "role": "primary",
+        "displayName": "Keyword Blue",
+        "canonical": "#79C0FF",
+        "cssVar": "--accent",
+        "lightTheme": "#0969DA",
+        "tonalRamp": [
+          "#030C17",
+          "#0E273C",
+          "#1D4566",
+          "#2E6594",
+          "#4288C3",
+          "#74ABDC",
+          "#A5CEF5",
+          "#D5F2FF"
+        ]
+      },
+      "string-green": {
+        "role": "secondary",
+        "displayName": "String Green",
+        "canonical": "#56D364",
+        "cssVar": "--pos",
+        "lightTheme": "#1A7F37",
+        "tonalRamp": [
+          "#001001",
+          "#002F07",
+          "#005112",
+          "#00761F",
+          "#099D2F",
+          "#60BD68",
+          "#99DD9B",
+          "#CEFDCF"
+        ]
+      },
+      "number-violet": {
+        "role": "secondary",
+        "displayName": "Number Violet",
+        "canonical": "#C678DD",
+        "cssVar": "--ev",
+        "lightTheme": "#8250DF",
+        "tonalRamp": [
+          "#120516",
+          "#33183B",
+          "#582D65",
+          "#804492",
+          "#AA5EC0",
+          "#C78ADA",
+          "#E5B5F3",
+          "#FFE1FF"
+        ]
+      },
+      "warning-amber": {
+        "role": "tertiary",
+        "displayName": "Warning Amber",
+        "canonical": "#E3B341",
+        "cssVar": "--warn",
+        "lightTheme": "#9A6700",
+        "tonalRamp": [
+          "#120A00",
+          "#322200",
+          "#573D00",
+          "#7E5B00",
+          "#A77A00",
+          "#C59F4C",
+          "#E2C689",
+          "#FFECC3"
+        ]
+      },
+      "error-red": {
+        "role": "tertiary",
+        "displayName": "Error Red",
+        "canonical": "#FF7B72",
+        "cssVar": "--neg",
+        "lightTheme": "#CF222E",
+        "tonalRamp": [
+          "#190404",
+          "#411412",
+          "#6F2724",
+          "#9F3C37",
+          "#D1534D",
+          "#EB837A",
+          "#FFB0A8",
+          "#FFDED7"
+        ]
+      },
+      "deposit-orange": {
+        "role": "tertiary",
+        "displayName": "Deposit Orange",
+        "canonical": "#F0883E",
+        "cssVar": "--deposit",
+        "lightTheme": "#BC4C00",
+        "tonalRamp": [
+          "#170600",
+          "#3D1A00",
+          "#683000",
+          "#964800",
+          "#C66309",
+          "#E18E58",
+          "#FAB990",
+          "#FFE4C7"
+        ]
+      },
+      "heat-loss-strong": {
+        "role": "tertiary",
+        "displayName": "Heat Loss Strong",
+        "canonical": "#F85149",
+        "cssVar": "--heat-neg2",
+        "lightTheme": "#CF222E",
+        "tonalRamp": [
+          "#1C0202",
+          "#470B0A",
+          "#781A18",
+          "#AC2926",
+          "#E23D38",
+          "#FB776B",
+          "#FFA99D",
+          "#FFD9D0"
+        ]
+      },
+      "heat-loss": {
+        "role": "tertiary",
+        "displayName": "Heat Loss",
+        "canonical": "#4A1F21",
+        "cssVar": "--heat-neg1",
+        "lightTheme": "#FFD8D3",
+        "tonalRamp": [
+          "#110808",
+          "#321F1F",
+          "#563939",
+          "#7D5555",
+          "#A67373",
+          "#C49898",
+          "#E2BFBF",
+          "#FFE8E7"
+        ]
+      },
+      "heat-win": {
+        "role": "secondary",
+        "displayName": "Heat Win",
+        "canonical": "#1A4027",
+        "cssVar": "--heat-pos1",
+        "lightTheme": "#ACEEBB",
+        "tonalRamp": [
+          "#070D08",
+          "#1B291F",
+          "#324838",
+          "#4B6A53",
+          "#668D71",
+          "#8EAF96",
+          "#B8D1BE",
+          "#E2F4E6"
+        ]
+      },
+      "heat-win-strong": {
+        "role": "secondary",
+        "displayName": "Heat Win Strong",
+        "canonical": "#3FB950",
+        "cssVar": "--heat-pos2",
+        "lightTheme": "#1A7F37",
+        "tonalRamp": [
+          "#001002",
+          "#012E09",
+          "#045115",
+          "#097623",
+          "#199D35",
+          "#64BD6B",
+          "#9ADD9D",
+          "#CFFDD0"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display figure",
+        "purpose": "The one dominant number per screen; 2.5rem at every width."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "KPI values, stakes, odds, ROI."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Page h1 only."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running text, row titles, buttons."
+      },
+      "body-strong": {
+        "displayName": "Body strong",
+        "purpose": "Primary button label, row titles."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "Hints, row metadata, table cells (mono)."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase tracked panel headers, KPI labels, breadcrumb, table heads."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "0 8px 24px rgba(1, 4, 9, .55)",
+        "purpose": "Dialog, toast, chart tooltip, update bar, add button. Light theme: 0 8px 24px rgba(31, 35, 40, .14)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Toast emergence (450ms opacity, 10px rise, 6px blur to 0) and disclosure chevrons (200ms)."
+      },
+      {
+        "name": "state",
+        "value": "150ms",
+        "purpose": "Colour and border transitions on buttons, inputs, rows (120ms)."
+      },
+      {
+        "name": "reduced",
+        "value": "opacity .2s linear",
+        "purpose": "Toast under prefers-reduced-motion; blur and rise removed."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "520px"
+      },
+      {
+        "name": "phone",
+        "value": "640px"
+      },
+      {
+        "name": "two-panel",
+        "value": "720px"
+      },
+      {
+        "name": "desk-rail",
+        "value": "900px"
+      },
+      {
+        "name": "wide-kpis",
+        "value": "1000px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action of a region: register, save.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Registra tutte</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 14px;border-radius:var(--radius,6px);font:500 0.875rem/1.5 var(--font,'Geist',system-ui,sans-serif);cursor:pointer;transition:background-color .15s,border-color .15s,filter .15s;} .ds-btn:focus-visible{outline:2px solid var(--accent,#79C0FF);outline-offset:2px;} .ds-btn-primary{background:var(--accent,#79C0FF);border:1px solid var(--accent,#79C0FF);color:var(--accent-text,#0D1117);font-weight:600;} .ds-btn-primary:hover{filter:brightness(1.08);}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Default button on raised panel tone.",
+      "html": "<button class=\"ds-btn ds-btn-secondary\">Annulla</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 14px;border-radius:var(--radius,6px);font:500 0.875rem/1.5 var(--font,'Geist',system-ui,sans-serif);cursor:pointer;transition:background-color .15s,border-color .15s,filter .15s;} .ds-btn:focus-visible{outline:2px solid var(--accent,#79C0FF);outline-offset:2px;} .ds-btn-secondary{background:var(--surface-2,#1B212B);border:1px solid var(--border-2,#353C47);color:var(--text,#E6EDF3);} .ds-btn-secondary:hover{border-color:var(--muted,#8B949E);}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive action, isolated, dashed red outline.",
+      "html": "<button class=\"ds-btn ds-btn-danger\">Elimina</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 14px;border-radius:var(--radius,6px);font:500 0.875rem/1.5 var(--font,'Geist',system-ui,sans-serif);cursor:pointer;transition:background-color .15s,border-color .15s,filter .15s;} .ds-btn:focus-visible{outline:2px solid var(--accent,#79C0FF);outline-offset:2px;} .ds-btn-danger{background:transparent;color:var(--neg,#FF7B72);border:1px dashed color-mix(in srgb,var(--neg,#FF7B72) 70%,transparent);} .ds-btn-danger:hover{background:color-mix(in srgb,var(--neg,#FF7B72) 10%,transparent);border-color:var(--neg,#FF7B72);}"
+    },
+    {
+      "name": "Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Ground-coloured well; amounts in mono.",
+      "html": "<label class=\"ds-field\">Quota<input class=\"ds-input\" inputmode=\"decimal\" value=\"1,85\"></label>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:5px;font:500 0.78125rem/1.5 var(--font,'Geist',system-ui,sans-serif);color:var(--muted,#8B949E);} .ds-input{font:400 0.875rem/1.5 var(--mono,'Geist Mono',monospace);font-variant-numeric:tabular-nums;color:var(--text,#E6EDF3);background:var(--bg,#0D1117);border:1px solid var(--border-2,#353C47);border-radius:var(--r-sm,4px);padding:7px 10px;min-height:38px;transition:border-color .15s;} .ds-input:hover{border-color:var(--muted,#8B949E);} .ds-input:focus{outline:2px solid color-mix(in srgb,var(--accent,#79C0FF) 55%,transparent);outline-offset:0;border-color:var(--accent,#79C0FF);}"
+    },
+    {
+      "name": "Status Chips",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Outcome chips tinted from currentColor.",
+      "html": "<span class=\"ds-chip ds-won\">Vinta</span> <span class=\"ds-chip ds-lost\">Persa</span> <span class=\"ds-chip ds-pending\">In attesa</span>",
+      "css": ".ds-chip{display:inline-block;padding:1px 7px;border-radius:4px;font:500 0.71875rem/1.5 var(--font,'Geist',system-ui,sans-serif);border:1px solid color-mix(in srgb,currentColor 45%,transparent);background:color-mix(in srgb,currentColor 10%,transparent);} .ds-won{color:var(--pos,#56D364);} .ds-lost{color:var(--neg,#FF7B72);} .ds-pending{color:var(--pending,#E3B341);}"
+    },
+    {
+      "name": "Panel with KPI seams",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Panel header label over a rule; KPI cells tiled with 1px seams.",
+      "html": "<section class=\"ds-panel\"><div class=\"ds-head\">Rendimento</div><div class=\"ds-kpis\"><div class=\"ds-kpi\"><div class=\"ds-l\">Profitto</div><div class=\"ds-v ds-pos\">+12,40 €</div></div><div class=\"ds-kpi\"><div class=\"ds-l\">ROI</div><div class=\"ds-v\">8,3%</div></div></div></section>",
+      "css": ".ds-panel{background:var(--surface,#151A22);border:1px solid var(--border,#262C36);border-radius:6px;padding:14px 16px;color:var(--text,#E6EDF3);font-family:var(--font,'Geist',system-ui,sans-serif);} .ds-head{margin:-2px 0 12px;padding-bottom:9px;border-bottom:1px solid var(--border,#262C36);font-size:0.78125rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#8B949E);} .ds-kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--border,#262C36);border:1px solid var(--border,#262C36);border-radius:6px;overflow:hidden;} .ds-kpi{background:var(--surface,#151A22);padding:10px 14px 12px;} .ds-l{font-size:0.78125rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#8B949E);} .ds-v{font:500 1.25rem/1.3 var(--mono,'Geist Mono',monospace);font-variant-numeric:tabular-nums;margin-top:2px;} .ds-pos{color:var(--pos,#56D364);}"
+    },
+    {
+      "name": "Rail Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Desktop side rail; phone uses a bottom bar.",
+      "html": "<nav class=\"ds-rail\"><a href=\"#\">Home</a><a href=\"#\" class=\"ds-on\">Segnali</a><a href=\"#\">Statistiche</a></nav>",
+      "css": ".ds-rail{display:flex;flex-direction:column;gap:1px;width:200px;padding:12px 10px;background:var(--bg,#0D1117);border-right:1px solid var(--border,#262C36);font:500 0.875rem/1.5 var(--font,'Geist',system-ui,sans-serif);} .ds-rail a{display:flex;align-items:center;min-height:34px;padding:0 10px;border-radius:4px;color:var(--muted,#8B949E);text-decoration:none;} .ds-rail a:hover{background:var(--surface,#151A22);color:var(--text-2,#C9D1D9);} .ds-rail a.ds-on{background:var(--surface-2,#1B212B);color:var(--text,#E6EDF3);} .ds-rail a:focus-visible{outline:2px solid var(--accent,#79C0FF);outline-offset:2px;}"
+    },
+    {
+      "name": "Budget Capacity Bar",
+      "kind": "custom",
+      "refersTo": "capacity-bar",
+      "description": "Registered share green, remaining plan blue, clamped at the track edge.",
+      "html": "<div class=\"ds-cap\"><span>18,00 € su 24,00 €</span><span class=\"ds-m\">liberi 6,00 €</span><div class=\"ds-bar\"><i class=\"ds-reg\" style=\"width:37.5%\"></i><i style=\"width:37.5%\"></i></div></div>",
+      "css": ".ds-cap{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;font:400 0.78125rem/1.5 var(--font,'Geist',system-ui,sans-serif);color:var(--muted,#8B949E);} .ds-m{font-family:var(--mono,'Geist Mono',monospace);color:var(--text-2,#C9D1D9);} .ds-bar{grid-column:1/-1;display:flex;height:6px;border-radius:2px;background:var(--surface-2,#1B212B);box-shadow:inset 0 0 0 1px var(--border,#262C36);overflow:hidden;} .ds-bar i{display:block;height:100%;background:var(--accent,#79C0FF);} .ds-bar i.ds-reg{background:var(--pos,#56D364);}"
+    },
+    {
+      "name": "Registered Plan Row",
+      "kind": "custom",
+      "refersTo": "panel",
+      "description": "Plan row already in the ledger: green wash, softened amount, check badge.",
+      "html": "<article class=\"ds-row\"><span class=\"ds-t\">20:45</span><div><div class=\"ds-title\">Inter - Milan</div><div class=\"ds-what\">Over 2,5 <b>1,85</b></div></div><div class=\"ds-stake\"><span class=\"ds-eur\">3,00 €</span><span class=\"ds-done\">Registrata</span></div></article>",
+      "css": ".ds-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;padding:12px 16px;background:color-mix(in srgb,var(--pos,#56D364) 4%,var(--surface,#151A22));border:1px solid var(--border,#262C36);border-radius:6px;color:var(--text,#E6EDF3);font:400 0.875rem/1.5 var(--font,'Geist',system-ui,sans-serif);} .ds-t{font-family:var(--mono,'Geist Mono',monospace);color:var(--text-2,#C9D1D9);} .ds-title{font-weight:600;} .ds-what{font-size:0.78125rem;color:var(--text-2,#C9D1D9);} .ds-what b{font:500 0.875rem var(--mono,'Geist Mono',monospace);color:var(--text,#E6EDF3);} .ds-stake{display:flex;flex-direction:column;align-items:flex-end;gap:4px;} .ds-eur{font:500 1.25rem/1.15 var(--mono,'Geist Mono',monospace);color:var(--text-2,#C9D1D9);} .ds-done{padding:2px 8px;border-radius:4px;background:color-mix(in srgb,var(--pos,#56D364) 12%,transparent);color:var(--pos,#56D364);font-size:0.78125rem;font-weight:500;}"
+    },
+    {
+      "name": "Toast",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "The single authored motion: emerges from a 6px blur, 450ms exponential ease-out.",
+      "html": "<div class=\"ds-toast ds-show\">3 giocate registrate <button>Annulla</button></div>",
+      "css": ".ds-toast{display:inline-flex;align-items:center;gap:14px;padding:9px 14px;border-radius:6px;border:1px solid var(--border-2,#353C47);background:var(--surface-2,#1B212B);color:var(--text,#E6EDF3);font:400 0.875rem/1.5 var(--font,'Geist',system-ui,sans-serif);box-shadow:0 8px 24px rgba(1,4,9,.55);opacity:0;transform:translateY(10px);filter:blur(6px);transition:opacity .45s cubic-bezier(.16,1,.3,1),transform .45s cubic-bezier(.16,1,.3,1),filter .45s cubic-bezier(.16,1,.3,1);} .ds-toast.ds-show{opacity:1;transform:none;filter:blur(0);} .ds-toast button{border:0;background:transparent;color:var(--accent,#79C0FF);font:inherit;font-weight:600;cursor:pointer;min-height:36px;} .ds-toast button:focus-visible{outline:2px solid var(--accent,#79C0FF);outline-offset:2px;} @media (prefers-reduced-motion:reduce){.ds-toast{transition:opacity .2s linear;filter:none;transform:none;}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Graphite Console",
+    "overview": "BankBet reads like a developer console that happens to keep a betting ledger. One desk, dark by default, where panels tile against a graphite ground with hairline seams and every figure is set in a monospaced face so columns of money line up like a build log. Nothing is decorated; colour arrives only when it means something, borrowed from the grammar of syntax highlighting: blue is what you can act on, green is money won, violet is a probability or an edge, amber is waiting, red is lost or destructive.\n\nDensity is high and calm. Hierarchy is carried by weight, by mono versus sans, and by one dominant number per screen (the bankroll on Home, the day's plan total on Segnali), never by a ladder of headline sizes. Panels sit flat on the ground; only layers that genuinely float (dialog, toast, chart tooltip, the add button) cast a shadow. The same information serves a phone thumb and a desktop analyst: a bottom bar on the phone, a 200px side rail on the desk.\n\nA light theme mirrors every role with GitHub-light values (ground `#F6F8FA`, panel `#FFFFFF`, ink `#1F2328`, action `#0969DA`, won `#1A7F37`, value `#8250DF`, attention `#9A6700`, loss `#CF222E`); an automatic mode follows the system preference. Dark is the default and the canonical set.",
+    "keyCharacteristics": [
+      "Graphite ground, flat panels, 1px hairline seams, 6px corners.",
+      "Geist for words, Geist Mono for every figure, tabular numerals everywhere.",
+      "Three type sizes (12.5 / 14 / 20px) plus one dominant figure per screen.",
+      "Five meaning colours; no decorative accent.",
+      "Uppercase tracked labels head every panel, under a 1px rule.",
+      "One authored motion: the toast emerging from blur."
+    ],
+    "rules": [
+      {
+        "name": "The Meaning-Only Rule",
+        "body": "Every accent is a statement: blue = act, green = won, violet = probability or value, amber = waiting, red = lost or destructive. If a colour would not change what the user understands, the element stays neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The Wash Rule",
+        "body": "Tinted states are `color-mix` of the meaning colour into transparency (8-14% fill, 35-55% border), never a new hex.",
+        "section": "colors"
+      },
+      {
+        "name": "The Three Sizes Rule",
+        "body": "Text lives at 12.5, 14 or 20px. Rank comes from weight (400/500/600), mono versus sans, and colour, not from new sizes. The display figure is the only exception, once per screen.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Figures Rule",
+        "body": "Any number a user might compare (money, odds, percentages, times, counts in tables) is Geist Mono with tabular numerals. Words beside it stay in Geist.",
+        "section": "typography"
+      },
+      {
+        "name": "The Floating-Only Shadow Rule",
+        "body": "A panel never casts a shadow. If it is part of the page, a hairline separates it; only overlays float.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** set every comparable number in Geist Mono with tabular numerals.",
+      "**Do** keep text at 12.5, 14 or 20px and give each screen exactly one display figure.",
+      "**Do** use the five meaning colours only for their meanings, as washes via `color-mix` when tinting.",
+      "**Do** separate panels and rows with 1px hairlines; tile KPI cells with 1px seams.",
+      "**Do** mark registered stakes in every list, and keep the budget bar clamped at its edge.",
+      "**Do** isolate destructive actions with the dashed red outline.",
+      "**Do** mirror every token in the light theme and keep dark as the default."
+    ],
+    "donts": [
+      "**Don't** put a shadow on a panel; shadows are for dialog, toast, tooltip, update bar and the add button.",
+      "**Don't** use blue, green, violet, amber or red as decoration or brand colour.",
+      "**Don't** add new type sizes or headline ladders to create hierarchy; use weight and mono.",
+      "**Don't** let a capacity bar or meter grow past its track.",
+      "**Don't** add motion beyond state transitions (150ms colour/border) and the toast."
+    ]
+  }
+}

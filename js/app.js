@@ -4,6 +4,7 @@ import * as C from './calc.js';
 import * as S from './staking.js';
 import * as SG from './signals.js';
 import * as SGN from './segnali.js';
+import * as LAB from './laboratorio.js';
 import { lineChart, barChart, multiLineChart } from './chart.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -254,6 +255,7 @@ function render() {
   for (const a of $$('#tabs a')) a.classList.toggle('active', a.dataset.view === tab);
   if (name === 'signals') SGN.onShow(); else SGN.stopPolling();
   document.body.classList.toggle('on-home', name === 'home');
+  document.body.classList.toggle('on-signals', name === 'signals');
   const scroll = window.scrollY;
   const focusId = document.activeElement?.id;
   views[name]();
@@ -267,7 +269,12 @@ function render() {
   window.scrollTo(0, scroll);
 }
 
+const CRUMB = { home: 'Home', bets: 'Schedine', signals: 'Segnali', stats: 'Statistiche', bankroll: 'Bankroll', settings: 'Impostazioni', tools: 'Impostazioni' };
+const CRUMB_SUB = { piano: 'Piano', feed: 'Feed', rend: 'Rendimento', lega: 'Lega', cal: 'Calibrazione', vm: 'VM', tools: 'Strumenti' };
 function renderTop() {
+  const name = current();
+  const sub = name === 'signals' ? CRUMB_SUB[SGN.ui.sub] : name === 'tools' ? CRUMB_SUB.tools : '';
+  $('#crumb').innerHTML = `<b>${CRUMB[name] || ''}</b>${sub ? `<i>›</i>${sub}` : ''}`;
   const b = balances();
   $('#topBalance').innerHTML = `${money(b.balance)}<small>disponibile ${money(b.available)}</small>`;
 }
@@ -277,7 +284,7 @@ window.addEventListener('hashchange', () => { if (handleIncoming()) return; rend
 // ---------- HOME ----------
 const PERIODS = [['7', '7G', 7], ['30', '30G', 30], ['90', '3M', 90], ['365', 'Anno', 365], ['all', 'Tutto', 0]];
 const fmtOdds = (o) => (+o || 0).toFixed(2).replace('.', ',');
-const STRAT_LABEL = { flat: 'Flat', kelly: 'Kelly', units: 'Unità', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo' };
+const STRAT_LABEL = { flat: 'Flat', kelly: 'Kelly', units: 'Unità', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo', piano: 'Piano' };
 
 function greeting() {
   const h = new Date().getHours();
@@ -364,7 +371,7 @@ function renderHome() {
   view.innerHTML = `
     <div class="stack">
       <div class="home-head">
-        <div><div class="when">${esc(when.charAt(0).toUpperCase() + when.slice(1))}</div><h1>${greeting()}</h1></div>
+        <h1>${greeting()} <span class="when mono">${esc(when)}</span></h1>
         <div class="actions">
           <button class="btn" data-action="paste-signal">Incolla segnale</button>
           <button class="btn primary" data-action="new-bet"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nuova scommessa</button>
@@ -818,7 +825,7 @@ function openBet(id, preset = {}) {
     <div class="form-grid">
       <label class="field">Strategia
         <select name="strategy">
-          ${[['flat', 'Flat (% fissa)'], ['kelly', 'Kelly'], ['units', 'Unità a fiducia'], ['target', 'Profitto fisso'], ['masaniello', 'Masaniello'], ['cycle', 'Ciclo progressivo'], ['manual', 'Manuale']]
+          ${[['flat', 'Flat (% fissa)'], ['kelly', 'Kelly'], ['units', 'Unità a fiducia'], ['target', 'Profitto fisso'], ['masaniello', 'Masaniello'], ['cycle', 'Ciclo progressivo'], ['piano', 'Piano del giorno'], ['manual', 'Manuale']]
             .map(([k, l]) => `<option value="${k}" ${b.strategy === k ? 'selected' : ''}>${l}</option>`).join('')}
         </select></label>
       <label class="field" id="mSel">Masaniello
@@ -945,7 +952,7 @@ function openBet(id, preset = {}) {
     const sg = suggestStake(fd, existing?.id);
     lastSuggest = sg.amount;
     const box = $('#suggest');
-    if (fd.strategy === 'manual' || !sg.text) box.style.display = 'none';
+    if (fd.strategy === 'manual' || fd.strategy === 'piano' || !sg.text) box.style.display = 'none';
     else {
       box.style.display = '';
       const html = `<span>${esc(sg.text)}${sg.amount != null ? `: <strong>${money(sg.amount)}</strong>` : ''}</span>
@@ -989,6 +996,22 @@ function openBet(id, preset = {}) {
   });
   update();
   if (!existing) setTimeout(() => (b.event ? f.odds : f.event).focus(), 50);
+}
+
+// Registrazione diretta (Piano del giorno → "Registra tutte"): stessi campi del modulo, quota e puntata dal piano.
+function quickSaveBet(p) {
+  const d = store.get();
+  const legs = (p.legs || []).map((l) => ({ ...l, status: 'pending' }));
+  const item = {
+    date: today(), sport: p.sport || defaultOf('sports'), competition: p.competition || '',
+    event: p.event || legs.map((l) => l.event || l.selection).filter(Boolean).join(' + '),
+    market: legs.length ? 'Multipla' : p.market || '', selection: legs.length ? `${legs.length} selezioni` : p.selection || '',
+    bookmaker: p.bookmaker || d.settings.lastBookmaker || defaultOf('bookmakers'),
+    odds: C.round2(p.odds), stake: C.round2(p.stake), prob: p.prob || '', closingOdds: '',
+    strategy: p.strategy || 'piano', masanielloId: '', cycleId: '', confidence: '', status: 'pending', payout: '', settledDate: '',
+    tags: p.tags || '', notes: p.notes || '', freebet: false, legs, source: p.source || '', ref: p.ref || '',
+  };
+  return store.upsert('bets', item);
 }
 
 // ---------- Segnali dai bot (link e testo incollato) ----------
@@ -1545,7 +1568,7 @@ function renderStats() {
     competition: ['Competizione', (b) => b.competition],
     market: ['Mercato', (b) => b.market],
     bookmaker: ['Bookmaker', (b) => b.bookmaker],
-    strategy: ['Strategia', (b) => ({ flat: 'Flat', kelly: 'Kelly', units: 'Unità a fiducia', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo progressivo', manual: 'Manuale' }[b.strategy])],
+    strategy: ['Strategia', (b) => ({ flat: 'Flat', kelly: 'Kelly', units: 'Unità a fiducia', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo progressivo', piano: 'Piano del giorno', manual: 'Manuale' }[b.strategy])],
     source: ['Fonte', (b) => SG.SOURCES[b.source] || b.source || 'Manuale'],
     odds: ['Fascia di quota', (b) => C.oddsBucket(b.odds)],
     tag: ['Tag', null],
@@ -1696,6 +1719,11 @@ function renderSettings() {
       <h2>Impostazioni</h2>
       ${installCard()}
       ${toolsCard()}
+      <div class="card stack">
+        <div class="spread"><h3>Piano del giorno</h3><a class="hint" href="#signals" data-action="go-piano">Apri il piano</a></div>
+        ${LAB.pianoControls(LAB.pianoOpts(s))}
+        <div class="hint">Puntata = fascia (0,5–2 unità secondo il valore) × unità. Se la somma del giorno supera il budget, tutte le puntate scendono in proporzione. In % le cifre seguono il bankroll: se cala, calano anche le puntate.</div>
+      </div>
       <div class="grid grid-2">
         <div class="card stack">
           <h3>Gestione del rischio</h3>
@@ -1792,6 +1820,7 @@ function renderSettings() {
   }
   $('#themeSel').addEventListener('change', (e) => { localStorage.setItem('bankbet.theme', e.target.value); applyTheme(); render(); });
   $('#importFile').addEventListener('change', importJSON);
+  LAB.bind(view);
 }
 
 function listEditor(key) {
@@ -1898,6 +1927,7 @@ const actions = {
     store.updateSettings({ [LISTS[key].def]: listOf(key)[+el.dataset.i] });
   },
   'paste-signal'() { openPaste(); },
+  'go-piano'() { SGN.ui.sub = 'piano'; location.hash = 'signals'; },
   'tool-tab'(el) { ui.toolTab = el.dataset.tab; if (current() === 'tools') render(); },
   'stat-group'(el) { ui.statGroup = el.dataset.group; render(); },
   'stat-period'(el) { ui.statPeriod = el.dataset.period; render(); },
@@ -2191,6 +2221,15 @@ SGN.init({
   esc, fmtOdds, openSignal, getBets: () => { const d = store.get(); return d.bets.filter((b) => !d.deleted?.[b.id]); },
   rerender: () => { if (current() === 'signals') render(); }, isActive: () => current() === 'signals',
   setNavDot: (on) => $('#tabs a[data-view="signals"]')?.classList.toggle('has-new', on),
+});
+LAB.init({
+  esc, fmtOdds, money, toast, openSignal, saveBet: quickSaveBet, fromParams: SG.fromParams,
+  lab: SGN.lab, reload: () => SGN.load(), project: (k) => SGN.PROJECTS[k] || { label: k, color: 'var(--muted)' },
+  getBets: () => { const d = store.get(); return d.bets.filter((b) => !d.deleted?.[b.id]); },
+  isRegistered: (g, bets) => SGN.isRegistered({ bankbet: g.bankbet || {} }, bets),
+  settings: () => store.get().settings, updateSettings: (patch) => store.updateSettings(patch),
+  bankroll: () => balances().balance,
+  rerender: () => { if (current() === 'signals' || current() === 'settings') render(); },
 });
 applyTheme();
 if (!handleIncoming()) render();

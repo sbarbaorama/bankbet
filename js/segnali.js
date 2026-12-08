@@ -7,13 +7,14 @@
 
 import * as sync from './sync.js';
 import * as SG from './signals.js';
+import * as LAB from './laboratorio.js';
 
 const API = 'https://api.github.com';
 const CACHE_KEY = 'bankbet.segnali.v1';
 const SEEN_KEY = 'bankbet.segnali.visti';
 const POLL_MS = 60000;
-const FILES = { pronostici: 'pronostici.json', stato: 'stato.json' };
-const PROJECTS = {
+const FILES = { pronostici: 'pronostici.json', stato: 'stato.json', laboratorio: 'laboratorio.json' };
+export const PROJECTS = {
   betwin: { label: 'Betwin', short: 'Betwin', color: 'var(--s1)', desc: 'calcio pre-partita' },
   totalcorner: { label: 'TotalCorner', short: 'TotalCorner', color: 'var(--s2)', desc: 'calcio live' },
   basketbet: { label: 'BasketBet', short: 'Basket', color: 'var(--s4)', desc: 'NBA' },
@@ -27,21 +28,24 @@ const JOB_LABEL = {
   'basket-previsioni': 'Basket previsioni', 'basket-prepartita': 'Basket pre-partita', 'basket-verifica': 'Basket verifica',
   'volley-previsioni': 'Volley previsioni', 'volley-verifica': 'Volley verifica',
   'basket-risultati': 'Basket risultati notte', 'bolletta-mista': 'Bolletta mista',
-  'bankbet-esiti': 'Esiti BankBet', monitor: 'Monitoraggio', backup: 'Backup', manutenzione: 'Manutenzione',
+  'bankbet-esiti': 'Esiti BankBet', laboratorio: 'Laboratorio', richieste: 'Richieste dalle app', monitor: 'Monitoraggio', backup: 'Backup', manutenzione: 'Manutenzione',
 };
 const PART_LABEL = { totalcorner: 'TotalCorner', 'bot-betwin': 'Bot Betwin', 'bot-basketbet': 'Bot BasketBet' };
 
 let deps = null;        // { esc, fmtOdds, openSignal, getBets, rerender, isActive, setNavDot }
-let state = { pronostici: null, stato: null, etag: {}, loaded: 0, error: null, loading: false };
+let state = { pronostici: null, stato: null, laboratorio: null, etag: {}, loaded: 0, error: null, loading: false };
 let timer = null;
-export const ui = { sub: 'feed', filter: 'all', period: '30', days: 3 };
+export const ui = { sub: 'piano', filter: 'all', period: '30', days: 3 };
+const SUBS = [['piano', 'Piano'], ['feed', 'Feed'], ['rend', 'Rendimento'], ['lega', 'Lega'], ['cal', 'Calibrazione'], ['vm', 'VM']];
 
 try {
   const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-  if (c) state = { ...state, pronostici: c.pronostici || null, stato: c.stato || null, loaded: c.loaded || 0 };
+  if (c) state = { ...state, pronostici: c.pronostici || null, stato: c.stato || null, laboratorio: c.laboratorio || null, loaded: c.loaded || 0 };
 } catch { /* cache illeggibile: si riparte da zero */ }
 
 export function init(d) { deps = d; }
+
+export const lab = () => state.laboratorio;
 
 // ---------- dati ----------
 async function fetchFile(cfg, path, etag) {
@@ -71,7 +75,7 @@ export async function load() {
     state.error = null;
     state.loaded = Date.now();
     if (changed) {
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ pronostici: state.pronostici, stato: state.stato, loaded: state.loaded })); } catch { /* spazio pieno: pazienza */ }
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ pronostici: state.pronostici, stato: state.stato, laboratorio: state.laboratorio, loaded: state.loaded })); } catch { /* spazio pieno: pazienza */ }
     }
   } catch (e) {
     state.error = navigator.onLine === false ? 'Sei offline: dati dell\'ultimo aggiornamento' : e.message;
@@ -113,6 +117,7 @@ function updateDot() {
 export function onShow() {
   updateDot();
   startPolling();
+  LAB.pollRichieste();
 }
 
 // ---------- utilità ----------
@@ -150,7 +155,7 @@ function allItems() {
 
 // Una scelta è "registrata" se in BankBet c'è già una scommessa con lo stesso riferimento e la stessa
 // scelta (per le multiple: le stesse selezioni).
-function isRegistered(choice, bets) {
+export function isRegistered(choice, bets) {
   const p = choice.bankbet || {};
   if (p.legs) {
     let key;
@@ -173,6 +178,7 @@ function decided(item) {
 
 // ---------- azioni ----------
 export const actions = {
+  ...LAB.actions,
   'sg-sub'(el) { ui.sub = el.dataset.sub; deps.rerender(); },
   'sg-filter'(el) { ui.filter = el.dataset.f; deps.rerender(); },
   'sg-period'(el) { ui.period = el.dataset.p; deps.rerender(); },
@@ -196,13 +202,17 @@ export function render(view) {
   const vmBad = st && (!st.ok || stale(st));
   const head = `
     <div class="seg sg-tabs" role="tablist" aria-label="Sezione">
-      ${[['feed', 'Feed'], ['rend', 'Rendimento'], ['vm', 'VM']].map(([k, l]) => `<button role="tab" aria-selected="${ui.sub === k}" class="${ui.sub === k ? 'on' : ''}" data-action="sg-sub" data-sub="${k}">${l}${k === 'vm' && vmBad ? ' <i class="sg-alert-dot" aria-label="problemi"></i>' : ''}</button>`).join('')}
+      ${SUBS.map(([k, l]) => `<button role="tab" aria-selected="${ui.sub === k}" class="${ui.sub === k ? 'on' : ''}" data-action="sg-sub" data-sub="${k}">${l}${k === 'vm' && vmBad ? ' <i class="sg-alert-dot" aria-label="problemi"></i>' : ''}</button>`).join('')}
     </div>`;
   const foot = `<div class="sg-foot hint">${state.loading ? 'Aggiorno…' : state.loaded ? `Controllato ${ago(new Date(state.loaded).toISOString())}` : ''}
     <button class="btn small ghost" data-action="sg-refresh">Aggiorna ora</button></div>`;
   let body;
   if (!sync.isConfigured(cfg)) {
     body = `<div class="card stack"><h3>Collega la VM</h3><p class="hint" style="margin:0">I pronostici arrivano dallo stesso repository GitHub privato della sincronizzazione. Configurala in <a href="#settings">Impostazioni → Sincronizzazione GitHub</a> e poi torna qui.</p></div>`;
+  } else if (['piano', 'lega', 'cal'].includes(ui.sub)) {
+    body = (state.error ? `<div class="alert">${esc(state.error)}</div>` : '') + (state.laboratorio
+      ? (ui.sub === 'piano' ? LAB.renderPiano(state.laboratorio) : ui.sub === 'lega' ? LAB.renderLega(state.laboratorio) : LAB.renderCal(state.laboratorio))
+      : `<div class="card hint">${state.loading || !state.loaded ? 'Carico il laboratorio…' : 'La VM non ha ancora pubblicato laboratorio.json: arriva con il lavoro "laboratorio" (8:05, 12:05, 17:05, 20:05) oppure lanciandolo a mano con python -m core.job laboratorio.'}</div>`);
   } else if (!state.pronostici && !state.stato) {
     body = state.error ? `<div class="alert danger">${esc(state.error)}</div>`
       : `<div class="card hint">${state.loading || !state.loaded ? 'Carico i pronostici…' : 'Nessun pronostico pubblicato dalla VM: controlla la sezione [pronostici] del config.ini e che il lavoro core.pronostici sia girato almeno una volta.'}</div>`;
@@ -211,6 +221,7 @@ export function render(view) {
       (ui.sub === 'rend' ? renderRend() : ui.sub === 'vm' ? renderVm() : renderFeed());
   }
   view.innerHTML = `<h2 class="sr-only">Segnali</h2><div class="stack sg">${head}${body}${sync.isConfigured(cfg) ? foot : ''}</div>`;
+  LAB.bind(view);
   updateDot();
 }
 

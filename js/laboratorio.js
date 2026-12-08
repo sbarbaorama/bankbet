@@ -1,0 +1,397 @@
+// Laboratorio di betting_max: piano del giorno, lega delle strategie, calibrazione.
+//
+// La VM pubblica laboratorio.json nello stesso repository dei pronostici (lo legge segnali.js insieme agli
+// altri file). Qui:
+//   - Piano: le puntate in euro le calcola l'app (fascia × unità, poi in proporzione se si supera il budget),
+//     così unità e budget si cambiano subito, senza aspettare la VM;
+//   - Lega: classifica delle strategie con tre metodi di puntata;
+//   - Calibrazione: probabilità previste contro centrate e soglie del config.ini. Una modifica diventa una
+//     richiesta richieste/cfg-<id>.json: la VM la applica entro 2 minuti e ripubblica il laboratorio.
+
+import * as sync from './sync.js';
+
+const REQ_KEY = 'bankbet.lab.richieste';
+const REQ_POLL_MS = 20000;
+export const DEFAULT_PIANO = { unitMode: 'eur', unit: 3, budgetMode: 'eur', budget: 15, round: 0.5, maxBets: 0, includeNoValue: true };
+const METODI = [['flat', 'Flat'], ['fasce', 'Fasce'], ['kelly', '¼ Kelly']];
+const GIUDIZIO = { ottimista: 'neg', prudente: 'ev', 'in linea': 'pos', 'pochi dati': 'muted' };
+
+let deps = null;
+export const ui = { metodo: 'fasce', gruppo: null, bozza: {}, invio: false };
+let reqTimer = null;
+
+export function init(d) { deps = d; }
+
+// ---------- utilità ----------
+const nf = (x, d = 1) => (x == null ? '–' : x.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d }));
+const sgn = (x, d = 1) => (x == null ? '–' : `${x > 0 ? '+' : x < 0 ? '−' : ''}${nf(Math.abs(x), d)}`);
+const cls = (x) => (x == null ? '' : x > 0 ? 'pos' : x < 0 ? 'neg' : '');
+const hhmm = (s) => String(s || '').slice(11, 16);
+const units = (u) => `${nf(u, u % 1 ? 1 : 0)} u`;
+
+export function pianoOpts(settings) {
+  return { ...DEFAULT_PIANO, ...(settings?.piano || {}) };
+}
+
+// Puntate del piano. bankroll serve solo per unità e budget in percentuale.
+export function pianoPuntate(giocate, opt, bankroll) {
+  const unit = opt.unitMode === 'pct' ? (bankroll * opt.unit) / 100 : +opt.unit;
+  const budget = opt.budgetMode === 'pct' ? (bankroll * opt.budget) / 100 : +opt.budget;
+  let list = (giocate || []).filter((g) => opt.includeNoValue || !g.senza_valore);
+  const escluse = (giocate || []).length - list.length;
+  const tagliate = opt.maxBets > 0 ? Math.max(0, list.length - opt.maxBets) : 0;
+  if (opt.maxBets > 0) list = list.slice(0, opt.maxBets);
+  const raw = list.map((g) => g.unita * unit);
+  const tot = raw.reduce((a, x) => a + x, 0);
+  const scale = budget > 0 && tot > budget ? budget / tot : 1;
+  const step = opt.round > 0 ? +opt.round : 0.01;
+  // arrotondamento al passo più vicino; se così si sfora il budget, si toglie un passo alle puntate
+  // arrotondate di più (mai sotto un passo)
+  const want = raw.map((x) => x * scale);
+  const stakes = want.map((x) => Math.max(step, Math.round(x / step) * step));
+  let total = stakes.reduce((a, x) => a + x, 0);
+  if (budget > 0) {
+    for (let guard = 0; total > budget + 1e-9 && guard < 1000; guard++) {
+      let best = -1;
+      for (let i = 0; i < stakes.length; i++) {
+        if (stakes[i] - step >= step - 1e-9 && (best < 0 || stakes[i] - want[i] > stakes[best] - want[best])) best = i;
+      }
+      if (best < 0) break;
+      stakes[best] -= step;
+      total -= step;
+    }
+  }
+  const rows = list.map((g, i) => ({ g, stake: Math.round(stakes[i] * 100) / 100 }));
+  total = Math.round(total * 100) / 100;
+  return { unit, budget, rows, total, scaled: scale < 1, escluse, tagliate };
+}
+
+function presetOf(g, stake) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(g.bankbet || {})) if (v != null && v !== '') params.set(k, String(v));
+  params.set('stake', String(Math.round(stake * 100) / 100));
+  const preset = deps.fromParams(params);
+  preset.strategy = 'piano';
+  preset.tags = [preset.tags, `piano ${units(g.unita)}`].filter(Boolean).join(', ');
+  return preset;
+}
+
+// ---------- richieste di modifica delle soglie ----------
+function richieste() {
+  try { return JSON.parse(localStorage.getItem(REQ_KEY) || '[]'); } catch { return []; }
+}
+function salvaRichieste(list) { localStorage.setItem(REQ_KEY, JSON.stringify(list.slice(-10))); }
+
+async function inviaModifiche(modifiche) {
+  const id = `cfg-${new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14)}-${Math.random().toString(36).slice(2, 6)}`;
+  const req = { id, tipo: 'config', stato: 'in_attesa', creata: new Date().toISOString().slice(0, 16), origine: 'BankBet', modifiche };
+  await sync.putJson(`richieste/${id}.json`, req, `bankbet: soglie ${modifiche.map((m) => m.chiave).join(', ')}`);
+  salvaRichieste([...richieste(), { id, path: `richieste/${id}.json`, creata: req.creata, modifiche, stato: 'in_attesa' }]);
+  pollRichieste();
+}
+
+export function pollRichieste() {
+  clearTimeout(reqTimer);
+  const aperte = richieste().filter((r) => r.stato === 'in_attesa');
+  if (!aperte.length || !sync.isConfigured()) return;
+  reqTimer = setTimeout(async () => {
+    let cambiate = false;
+    const list = richieste();
+    for (const r of list.filter((x) => x.stato === 'in_attesa')) {
+      try {
+        const res = await sync.getJson(r.path);
+        if (res?.data && res.data.stato !== 'in_attesa') {
+          Object.assign(r, { stato: res.data.stato, risposta: res.data.risposta, evasa: res.data.evasa });
+          cambiate = true;
+        }
+      } catch { /* rete: si riprova al giro dopo */ }
+    }
+    if (cambiate) {
+      salvaRichieste(list);
+      deps.reload();
+      if (list.some((r) => r.stato === 'pronta')) deps.toast('Soglie aggiornate sulla VM');
+      deps.rerender();
+    }
+    pollRichieste();
+  }, REQ_POLL_MS);
+}
+
+// ---------- azioni ----------
+export const actions = {
+  'lab-reg'(el) {
+    const lab = deps.lab();
+    const { rows } = pianoPuntate(lab?.piano?.giocate, pianoOpts(deps.settings()), deps.bankroll());
+    const r = rows.find((x) => x.g.id === el.dataset.id);
+    if (r) deps.openSignal(presetOf(r.g, r.stake));
+  },
+  'lab-reg-all'() {
+    const lab = deps.lab();
+    const bets = deps.getBets();
+    const { rows } = pianoPuntate(lab?.piano?.giocate, pianoOpts(deps.settings()), deps.bankroll());
+    const todo = rows.filter((r) => !deps.isRegistered(r.g, bets));
+    const pronte = todo.filter((r) => r.g.quota && !r.g.stimata);
+    const amano = todo.length - pronte.length;
+    if (!pronte.length) { deps.toast(amano ? 'Le giocate rimaste hanno la quota da inserire: registrale una per una' : 'Niente da registrare'); return; }
+    const tot = pronte.reduce((a, r) => a + r.stake, 0);
+    if (!confirm(`Registrare ${pronte.length} giocate per ${deps.money(tot)} in totale, con la quota del piano?${amano ? `\n${amano} con la quota stimata restano da registrare a mano.` : ''}`)) return;
+    for (const r of pronte) deps.saveBet(presetOf(r.g, r.stake));
+    deps.toast(`${pronte.length} giocate registrate${amano ? ` · ${amano} da completare a mano` : ''}`);
+  },
+  'lab-metodo'(el) { ui.metodo = el.dataset.m; deps.rerender(); },
+  'lab-gruppo'(el) { ui.gruppo = ui.gruppo === el.dataset.g ? null : el.dataset.g; deps.rerender(); },
+  'lab-usa'(el) { ui.bozza[el.dataset.k] = el.dataset.v; deps.rerender(); },
+  'lab-annulla'() { ui.bozza = {}; deps.rerender(); },
+  async 'lab-invia'() {
+    const soglie = deps.lab()?.calibrazione?.soglie || [];
+    const modifiche = [];
+    for (const s of soglie) {
+      const k = `${s.sezione}.${s.chiave}`;
+      if (!(k in ui.bozza)) continue;
+      const v = parseFloat(String(ui.bozza[k]).replace(',', '.'));
+      if (!Number.isFinite(v) || v < s.min || v > s.max) { alert(`${s.etichetta}: valore tra ${s.min} e ${s.max}`); return; }
+      if (Math.abs(v - s.valore) > 1e-9) modifiche.push({ sezione: s.sezione, chiave: s.chiave, valore: v });
+    }
+    if (!modifiche.length) { ui.bozza = {}; deps.rerender(); return; }
+    ui.invio = true; deps.rerender();
+    try {
+      await inviaModifiche(modifiche);
+      ui.bozza = {};
+      deps.toast('Richiesta inviata: la VM la applica entro 2 minuti');
+    } catch (e) {
+      alert(`Richiesta non inviata: ${e.message}`);
+    } finally {
+      ui.invio = false; deps.rerender();
+    }
+  },
+};
+
+// Le modifiche ai campi delle soglie restano in bozza finché non si invia.
+export function bind(view) {
+  for (const inp of view.querySelectorAll('[data-soglia]')) {
+    inp.addEventListener('change', () => { ui.bozza[inp.dataset.soglia] = inp.value; deps.rerender(); });
+  }
+  for (const inp of view.querySelectorAll('[data-piano]')) {
+    inp.addEventListener('change', () => {
+      const k = inp.dataset.piano;
+      const cur = pianoOpts(deps.settings());
+      let v = inp.type === 'checkbox' ? inp.checked : inp.tagName === 'SELECT' && !/^\d/.test(inp.value) ? inp.value : parseFloat(String(inp.value).replace(',', '.'));
+      if (typeof v === 'number' && !(v >= 0)) v = DEFAULT_PIANO[k];
+      deps.updateSettings({ piano: { ...cur, [k]: v } });
+      deps.rerender();
+    });
+  }
+}
+
+// ---------- Piano ----------
+export function pianoControls(opt) {
+  const { esc } = deps;
+  const cur = deps.settings().currency || '€';
+  const mode = (k, v) => `<select data-piano="${k}" aria-label="Unità di misura">${[['eur', cur], ['pct', '% bankroll']].map(([x, l]) => `<option value="${x}" ${v === x ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  return `<div class="lab-controls">
+    <label class="field">Unità<span class="lab-in"><input data-piano="unit" inputmode="decimal" value="${nf(+opt.unit, opt.unit % 1 ? 2 : 0)}">${mode('unitMode', opt.unitMode)}</span></label>
+    <label class="field">Budget del giorno<span class="lab-in"><input data-piano="budget" inputmode="decimal" value="${nf(+opt.budget, opt.budget % 1 ? 2 : 0)}" placeholder="0 = nessuno">${mode('budgetMode', opt.budgetMode)}</span></label>
+    <label class="field">Arrotonda a<select data-piano="round">${[0.01, 0.1, 0.5, 1].map((x) => `<option value="${x}" ${+opt.round === x ? 'selected' : ''}>${nf(x, 2)} ${esc(cur)}</option>`).join('')}</select></label>
+    <label class="field">Giocate al massimo<input data-piano="maxBets" inputmode="numeric" value="${opt.maxBets || ''}" placeholder="tutte"></label>
+    <label class="lab-check"><input type="checkbox" data-piano="includeNoValue" ${opt.includeNoValue ? 'checked' : ''}> Includi le giocate senza valore (0,5 u)</label>
+  </div>`;
+}
+
+function giocataRow(r, bets) {
+  const { esc, fmtOdds, money } = deps;
+  const g = r.g;
+  const reg = deps.isRegistered(g, bets);
+  const proj = deps.project(g.progetto);
+  const what = g.tipo === 'bolletta' ? esc(g.etichetta || 'Multipla') : `${esc(g.mercato || '')} · <b>${esc(g.selezione || '')}</b>`;
+  const quota = g.quota ? `${g.stimata ? '≈' : ''}${fmtOdds(g.quota)}` : '–';
+  const valore = g.valore == null ? 'senza quota' : `valore ${nf(g.valore, 2)}`;
+  const legs = g.selezioni?.length ? `<details class="lab-legs"><summary>${g.selezioni.length} selezioni</summary><ul>${g.selezioni.map((s) => `<li><span class="mono">${esc(hhmm(s.quando))}</span> ${esc(s.evento)} · <b>${esc(s.selezione)}</b>${s.quota ? ` @${fmtOdds(s.quota)}` : ''}</li>`).join('')}</ul></details>` : '';
+  const note = [g.stimata ? `quota stimata: gioca solo da <b>${fmtOdds(g.quota_min)}</b> in su` : '', ...g.motivi.map(esc)].filter(Boolean);
+  return `<article class="lab-row${g.senza_valore ? ' novalue' : ''}${reg ? ' done' : ''}">
+    <div class="lab-time"><span class="mono">${esc(hhmm(g.inizio)) || '—'}</span><i class="sg-dot" style="background:${proj.color}" title="${esc(proj.label)}"></i></div>
+    <div class="lab-main">
+      <div class="lab-meta">${esc(proj.label)}${g.comp ? ` · ${esc(g.comp)}` : ''}</div>
+      <div class="lab-title">${esc(g.evento)}</div>
+      <div class="lab-what">${what} <span class="lab-q">@${quota}</span></div>
+      <div class="lab-nums"><span title="probabilità del modello → corretta con la calibrazione">prob ${nf(g.prob, 0)}% → <b>${nf(g.prob_cal, 0)}%</b></span><span class="${g.senza_valore ? 'muted' : 'pos'}">${valore}</span>${g.senza_valore ? '<span class="lab-tag">senza valore</span>' : ''}</div>
+      ${note.length ? `<div class="lab-note">${note.join(' · ')}</div>` : ''}
+      ${legs}
+    </div>
+    <div class="lab-stake">
+      <div class="lab-eur">${money(r.stake)}</div>
+      <div class="lab-u">${units(g.unita)}</div>
+      ${reg ? '<span class="lab-reg-done">Registrata</span>' : `<button class="btn small outline" data-action="lab-reg" data-id="${esc(g.id)}">Registra</button>`}
+    </div></article>`;
+}
+
+// Il budget come capienza: verde la parte già registrata, blu il resto del piano, mai oltre il bordo.
+function capienza(p, bets) {
+  const { money } = deps;
+  const reg = p.rows.filter((r) => deps.isRegistered(r.g, bets)).reduce((a, r) => a + r.stake, 0);
+  const pct = (v) => Math.max(0, Math.min(100, (v / p.budget) * 100)).toFixed(1);
+  const libero = Math.max(0, p.budget - p.total);
+  return `<div class="lab-cap"><span>${money(p.total)} su ${money(p.budget)}</span><span class="mono">${libero > 0 ? `liberi ${money(libero)}` : 'budget pieno'}</span>
+    <div class="bar" role="img" aria-label="Piano ${money(p.total)} su un budget di ${money(p.budget)}, registrati ${money(reg)}"><i class="reg" style="width:${pct(reg)}%"></i><i style="width:${pct(p.total - reg)}%"></i></div></div>`;
+}
+
+export function renderPiano(lab) {
+  const { esc, money } = deps;
+  const opt = pianoOpts(deps.settings());
+  const pn = lab.piano || { giocate: [] };
+  const p = pianoPuntate(pn.giocate, opt, deps.bankroll());
+  const bets = deps.getBets();
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const vecchio = pn.giorno && pn.giorno < today;
+  const regCount = p.rows.filter((r) => deps.isRegistered(r.g, bets)).length;
+  const head = `<section class="lab-hero">
+    <div class="lab-hero-l">
+      <div class="label-caps">Piano ${pn.giorno === today ? 'di oggi' : pn.giorno ? `del ${esc(pn.giorno.split('-').reverse().join('/'))}` : ''}</div>
+      <div class="lab-total">${money(p.total)}</div>
+      <div class="hint">${p.rows.length} giocat${p.rows.length === 1 ? 'a' : 'e'} · unità ${money(p.unit)}${p.budget > 0 ? ` · budget ${money(p.budget)}` : ''}${p.scaled ? ' · ridotte in proporzione al budget' : ''}</div>
+    </div>
+    <div class="lab-hero-r">
+      ${p.rows.length && regCount < p.rows.length ? '<button class="btn primary" data-action="lab-reg-all">Registra tutte</button>' : ''}
+      ${regCount ? `<div class="hint">${regCount} già registrat${regCount === 1 ? 'a' : 'e'}</div>` : ''}
+    </div>
+    ${p.budget > 0 ? capienza(p, bets) : ''}</section>`;
+  const info = [
+    vecchio ? `<div class="alert">Piano del ${esc(pn.giorno)}: la VM non l'ha ancora rifatto oggi (gira alle 8:05, 12:05, 17:05 e 20:05).</div>` : '',
+    p.escluse ? `<div class="hint">${p.escluse} giocat${p.escluse === 1 ? 'a' : 'e'} senza valore esclus${p.escluse === 1 ? 'a' : 'e'} (vedi le impostazioni del piano).</div>` : '',
+    p.tagliate ? `<div class="hint">${p.tagliate} giocate oltre il massimo che hai scelto.</div>` : '',
+  ].join('');
+  const list = p.rows.length ? `<div class="lab-list">${p.rows.map((r) => giocataRow(r, bets)).join('')}</div>`
+    : `<div class="card hint">Nessuna giocata nel piano${pn.fino ? ` fino alle ${hhmm(pn.fino)} di domani` : ''}. Il piano si rifà dopo la bolletta mista del mattino e più volte al giorno.</div>`;
+  return `${head}${info}${list}
+    <details class="card lab-settings"><summary><b>Unità e budget</b> <span class="hint">${money(p.unit)} a unità${p.budget > 0 ? ` · ${money(p.budget)} al giorno` : ''}</span></summary>${pianoControls(opt)}
+      <div class="hint">Fascia × unità: 2 u con valore ≥ ${nf(pn.fasce?.fascia_2, 2)}, 1,5 u da ${nf(pn.fasce?.fascia_15, 2)}, 1 u da ${nf(pn.fasce?.fascia_1, 2)}, sotto 0,5 u. Valore = probabilità corretta dalla calibrazione × quota. Se la somma supera il budget, tutte le puntate scendono in proporzione.</div></details>`;
+}
+
+// ---------- Lega ----------
+function rangeBar(m) {
+  if (m.roi_min == null || m.roi_max == null) return '';
+  const lim = 40;
+  const pos = (v) => ((Math.max(-lim, Math.min(lim, v)) + lim) / (2 * lim)) * 100;
+  return `<div class="lab-range" role="img" aria-label="ROI tra ${sgn(m.roi_min)}% e ${sgn(m.roi_max)}% (90%)">
+    <span class="zero" style="left:50%"></span>
+    <span class="band ${m.roi_min > 0 ? 'pos' : m.roi_max < 0 ? 'neg' : ''}" style="left:${pos(m.roi_min)}%;width:${Math.max(1, pos(m.roi_max) - pos(m.roi_min))}%"></span>
+    <span class="dot" style="left:${pos(m.roi)}%"></span></div>`;
+}
+
+function spark(series) {
+  if (!series || series.length < 2) return '';
+  const min = Math.min(...series), max = Math.max(...series), span = max - min || 1;
+  const w = 120, h = 32;
+  const y = (v) => h - 2 - ((v - min) / span) * (h - 4);
+  const base = series[0];
+  const up = series[series.length - 1] >= base;
+  return `<svg class="lab-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <line x1="0" x2="${w}" y1="${y(base)}" y2="${y(base)}" stroke="var(--grid)" stroke-dasharray="2 3"/>
+    <polyline fill="none" stroke="${up ? 'var(--pos)' : 'var(--neg)'}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${series.map((v, i) => `${((i / (series.length - 1)) * w).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/></svg>`;
+}
+
+export function renderLega(lab) {
+  const { esc } = deps;
+  const lg = lab.lega || { strategie: [] };
+  const par = lg.parametri || {};
+  const seg = `<div class="seg" role="group" aria-label="Metodo di puntata">${METODI.map(([k, l]) => `<button class="${ui.metodo === k ? 'on' : ''}" aria-pressed="${ui.metodo === k}" data-action="lab-metodo" data-m="${k}">${l}</button>`).join('')}</div>`;
+  const rows = lg.strategie.map((s, i) => {
+    const m = s.metodi[ui.metodo] || {};
+    const flat = s.metodi.flat || {};
+    const tags = [!flat.affidabile ? '<span class="lab-tag">poche giocate</span>' : '', s.stimata ? '<span class="lab-tag" title="volley senza quote: quota stimata 1/(p+margine)">quote stimate</span>' : ''].join('');
+    const fw = m.avanti?.chiuse ? `<span>dal ${esc((lg.dal || '').split('-').reverse().join('/'))}: ${m.avanti.chiuse} chiuse, ROI <b class="${cls(m.avanti.roi)}">${sgn(m.avanti.roi)}%</b></span>` : '';
+    return `<article class="lab-league${!flat.affidabile ? ' thin' : ''}">
+      <div class="lab-rank">${i + 1}</div>
+      <div class="lab-main">
+        <div class="lab-title">${esc(s.titolo)} ${tags}</div>
+        <div class="lab-meta">${esc(s.descrizione)}</div>
+        <div class="lab-nums">
+          <span>${m.chiuse ?? 0} chiuse · centrate ${m.centrate == null ? '–' : `${nf(m.centrate, 0)}%`}</span>
+          <span>profitto <b class="${cls(m.profitto)}">${sgn(m.profitto, 2)}</b></span>
+          <span>max calo ${nf(m.max_drawdown, 0)}%</span>
+          ${m.clv != null ? `<span>CLV ${sgn(m.clv)}%</span>` : ''}
+          ${fw}
+        </div>
+        ${rangeBar(m)}
+      </div>
+      <div class="lab-side">
+        <div class="lab-roi ${cls(m.roi)}">${m.roi == null ? '–' : `${sgn(m.roi)}%`}</div>
+        <div class="hint">ROI</div>
+        ${spark(m.serie)}
+        <div class="hint">${m.bankroll != null ? `bankroll ${nf(m.bankroll, 0)}` : ''}</div>
+      </div></article>`;
+  }).join('');
+  return `<div class="spread lab-head">${seg}<span class="hint">bankroll virtuale ${nf(par.bankroll, 0)} · unità ${nf(par.unita, 0)} · budget ${nf(par.budget, 0)}</span></div>
+    <div class="hint">Le stesse giocate, con tre modi di puntare. La barra è il ROI con l'intervallo al 90%: finché attraversa lo zero, la strategia non si distingue dal caso. In alto quelle con almeno 30 giocate chiuse.</div>
+    <div class="lab-list">${rows || '<div class="card hint">Nessuna strategia con giocate chiuse.</div>'}</div>
+    <div class="hint">Flat = sempre 1 unità · Fasce = il metodo del piano · ¼ Kelly = un quarto di Kelly sulla probabilità calibrata, al massimo il 5% del bankroll (0 quando la quota non ha valore).</div>`;
+}
+
+// ---------- Calibrazione ----------
+function reliability(g) {
+  const W = 260, H = 200, pad = 28;
+  const x = (v) => pad + ((v - 40) / 60) * (W - pad - 8);
+  const y = (v) => H - pad - ((v - 40) / 60) * (H - pad - 8);
+  const clamp = (v) => Math.max(40, Math.min(100, v));
+  const pts = g.fasce.filter((f) => f.prevista >= 40);
+  const maxN = Math.max(1, ...pts.map((f) => f.n));
+  return `<svg class="lab-rel" viewBox="0 0 ${W} ${H}" role="img" aria-label="Probabilità prevista contro centrate per fascia">
+    ${[40, 60, 80, 100].map((v) => `<line x1="${x(40)}" x2="${x(100)}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${pad - 4}" y="${y(v) + 3}" text-anchor="end">${v}</text><text x="${x(v)}" y="${H - pad + 14}" text-anchor="middle">${v}</text>`).join('')}
+    <line x1="${x(40)}" y1="${y(40)}" x2="${x(100)}" y2="${y(100)}" stroke="var(--muted)" stroke-dasharray="3 3"/>
+    ${pts.map((f) => `<line x1="${x(clamp(f.prevista))}" x2="${x(clamp(f.prevista))}" y1="${y(clamp(f.min))}" y2="${y(clamp(f.max))}" class="whisk ${GIUDIZIO[f.giudizio]}"/>
+      <circle cx="${x(clamp(f.prevista))}" cy="${y(clamp(f.osservata))}" r="${3 + 5 * Math.sqrt(f.n / maxN)}" class="pt ${GIUDIZIO[f.giudizio]}"><title>${f.da}-${f.a}%: ${f.vinte}/${f.n} centrate (${nf(f.osservata, 0)}%) su ${nf(f.prevista, 0)}% previste</title></circle>`).join('')}
+    <text x="${x(70)}" y="${H - 2}" text-anchor="middle" class="ax">prevista %</text>
+  </svg>`;
+}
+
+function sogliaRow(s) {
+  const { esc } = deps;
+  const k = `${s.sezione}.${s.chiave}`;
+  const draft = k in ui.bozza;
+  const val = draft ? ui.bozza[k] : String(s.valore).replace('.', ',');
+  const fmtV = (v) => `${nf(v, s.passo < 1 ? 2 : 0)}${s.unita === '%' ? '%' : s.unita === 'punti' ? ' pt' : ''}`;
+  const prop = s.proposta != null && Math.abs(s.proposta - s.valore) > 1e-9
+    ? `<button class="lab-prop" data-action="lab-usa" data-k="${esc(k)}" data-v="${s.proposta}">Proposta ${fmtV(s.proposta)} · usa</button>` : '';
+  return `<div class="lab-soglia${draft ? ' draft' : ''}">
+    <div class="lab-main"><div class="lab-title">${esc(s.etichetta)}</div>
+      <div class="lab-meta mono">[${esc(s.sezione)}] ${esc(s.chiave)} · ora ${fmtV(s.valore)}${Math.abs(s.valore - s.default) > 1e-9 ? ` · predefinito ${fmtV(s.default)}` : ''}</div>
+      ${s.motivo ? `<div class="lab-note">${esc(s.motivo)}</div>` : ''}${prop}</div>
+    <label class="lab-val"><span class="sr-only">${esc(s.etichetta)}</span><input data-soglia="${esc(k)}" inputmode="decimal" value="${esc(val)}" aria-describedby="lim-${esc(s.chiave)}"><small id="lim-${esc(s.chiave)}">${nf(s.min, s.passo < 1 ? 2 : 0)}–${nf(s.max, s.passo < 1 ? 2 : 0)}</small></label>
+  </div>`;
+}
+
+export function renderCal(lab) {
+  const { esc } = deps;
+  const cb = lab.calibrazione || { gruppi: [], soglie: [] };
+  const gruppi = cb.gruppi.map((g) => {
+    const open = ui.gruppo === g.id;
+    const scarto = g.osservata != null && g.prevista != null ? g.osservata - g.prevista : null;
+    return `<article class="lab-group${open ? ' open' : ''}">
+      <button class="lab-group-h" data-action="lab-gruppo" data-g="${esc(g.id)}" aria-expanded="${open}">
+        <span class="lab-title">${esc(g.titolo)}</span>
+        <span class="lab-chip ${GIUDIZIO[g.giudizio]}">${esc(g.giudizio)}</span>
+        <span class="lab-nums"><span>${g.n} chiuse</span><span>previste ${nf(g.prevista, 0)}%</span><span>centrate <b>${nf(g.osservata, 0)}%</b></span>${scarto != null ? `<span class="${scarto < -2 ? 'neg' : scarto > 2 ? 'pos' : ''}">${sgn(scarto)} pt</span>` : ''}</span>
+      </button>
+      ${open ? `<div class="lab-group-b">${reliability(g)}
+        <table class="lab-bins"><thead><tr><th>Fascia</th><th>Giocate</th><th>Previste</th><th>Centrate</th><th>Al 90%</th><th></th></tr></thead><tbody>
+        ${g.fasce.map((f) => `<tr><td>${f.da}–${f.a}%</td><td>${f.vinte}/${f.n}</td><td>${nf(f.prevista, 0)}%</td><td><b>${nf(f.osservata, 0)}%</b></td><td>${nf(f.min, 0)}–${nf(f.max, 0)}%</td><td class="${GIUDIZIO[f.giudizio]}">${esc(f.giudizio)}</td></tr>`).join('')}</tbody></table>
+        <div class="hint">Brier ${nf(g.brier, 3)} (chi dice sempre ${nf(g.osservata, 0)}%: ${nf(g.brier_base, 3)}; più basso è meglio)${g.roi != null ? ` · ROI a quota reale ${sgn(g.roi)}% su ${g.roi_n}` : ''}${g.aperte ? ` · ${g.aperte} ancora aperte` : ''}</div></div>` : ''}
+    </article>`;
+  }).join('');
+  const nDraft = Object.keys(ui.bozza).length;
+  const reqs = richieste().slice().reverse();
+  const stato = { in_attesa: ['in attesa della VM', 'ev'], pronta: ['applicata', 'pos'], errore: ['rifiutata', 'neg'] };
+  const reqHtml = reqs.length ? `<ul class="lab-reqs">${reqs.slice(0, 5).map((r) => `<li><span class="mono">${esc(r.creata.slice(5, 16).replace('T', ' '))}</span><span>${r.modifiche.map((m) => `${esc(m.chiave)} → ${nf(m.valore, m.valore % 1 ? 2 : 0)}`).join(', ')}</span><span class="${stato[r.stato]?.[1] || ''}">${stato[r.stato]?.[0] || esc(r.stato)}${r.stato === 'errore' && r.risposta ? `: ${esc(r.risposta)}` : ''}</span></li>`).join('')}</ul>` : '';
+  const log = (cb.modifiche || []).length ? `<details class="hint"><summary>Registro delle modifiche sulla VM</summary><ul class="lab-reqs">${cb.modifiche.map((m) => `<li><span class="mono">${esc(String(m.ora).slice(5).replace('T', ' '))}</span><span>${esc(m.chiave)} ${nf(m.da, m.da % 1 ? 2 : 0)} → ${nf(m.a, m.a % 1 ? 2 : 0)}</span><span class="muted">${esc(m.origine || '')}</span></li>`).join('')}</ul></details>` : '';
+  return `<div class="hint">Per ogni gruppo di pronostici: quante ne prevede il modello e quante ne centra davvero. Ottimista = centra meno del previsto (anche contando il caso), prudente = di più. Tocca un gruppo per il grafico.</div>
+    <div class="lab-list">${gruppi || '<div class="card hint">Ancora nessun pronostico chiuso.</div>'}</div>
+    <section class="card stack lab-soglie">
+      <div class="spread"><h3>Soglie sulla VM</h3></div>
+      <div class="hint">Cambiano il <span class="mono">config.ini</span> della VM: valgono dal giro successivo di ogni programma. Prima di scrivere, la VM salva una copia del file.</div>
+      ${cb.soglie.map(sogliaRow).join('')}
+      <div class="row lab-commit${nDraft ? ' on' : ''}">
+        ${nDraft ? `<span class="hint">${nDraft} modific${nDraft === 1 ? 'a' : 'he'} da inviare</span>` : ''}
+        <button class="btn primary" data-action="lab-invia" ${!nDraft || ui.invio ? 'disabled' : ''}>${ui.invio ? 'Invio…' : 'Invia alla VM'}</button>
+        ${nDraft ? '<button class="btn ghost" data-action="lab-annulla">Annulla</button>' : ''}
+      </div>
+      ${reqHtml}${log}
+    </section>`;
+}

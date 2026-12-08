@@ -2,3 +2,7 @@
 *.local.json
 bankbet-backup-*.json
 *.csv
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/reference/
+.impeccable/config.local.json
