@@ -174,6 +174,11 @@ function suggestStake(v, existingId) {
     const c = exposureCap(r.amount, existingId);
     return c.capped ? { amount: c.amount, text: `${r.text} · ridotta per l'esposizione massima (${s.maxExposurePct}% del saldo)` } : r;
   };
+  if (v.strategy === 'live') {
+    if (!liveCtx) return { amount: null, text: 'Puntata live: registra la scelta dal segnale TotalCorner in Segnali' };
+    const own = existingId ? +(d.bets.find((x) => x.id === existingId)?.stake || 0) : 0;
+    return LAB.liveStake(liveCtx, odds, own);
+  }
   if (v.strategy === 'flat') {
     return capped({ amount: (available * s.flatPct) / 100, text: `Flat ${s.flatPct}% del disponibile` });
   }
@@ -284,7 +289,7 @@ window.addEventListener('hashchange', () => { if (handleIncoming()) return; rend
 // ---------- HOME ----------
 const PERIODS = [['7', '7G', 7], ['30', '30G', 30], ['90', '3M', 90], ['365', 'Anno', 365], ['all', 'Tutto', 0]];
 const fmtOdds = (o) => (+o || 0).toFixed(2).replace('.', ',');
-const STRAT_LABEL = { flat: 'Flat', kelly: 'Kelly', units: 'Unità', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo', piano: 'Piano' };
+const STRAT_LABEL = { flat: 'Flat', kelly: 'Kelly', units: 'Unità', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo', piano: 'Piano', live: 'Live' };
 
 function greeting() {
   const h = new Date().getHours();
@@ -789,8 +794,11 @@ function readLegs(f) {
   })).filter((l) => l.event || l.selection || l.odds > 0);
 }
 
+// Segnale live in registrazione (tipo, scelta, minuto): serve a suggerire la puntata per fascia.
+let liveCtx = null;
 function openBet(id, preset = {}) {
   const d = store.get();
+  liveCtx = preset.live || null;
   const existing = id ? d.bets.find((b) => b.id === id) : null;
   const b = existing || {
     date: today(), status: 'pending', strategy: d.settings.lastStrategy || 'flat',
@@ -825,7 +833,7 @@ function openBet(id, preset = {}) {
     <div class="form-grid">
       <label class="field">Strategia
         <select name="strategy">
-          ${[['flat', 'Flat (% fissa)'], ['kelly', 'Kelly'], ['units', 'Unità a fiducia'], ['target', 'Profitto fisso'], ['masaniello', 'Masaniello'], ['cycle', 'Ciclo progressivo'], ['piano', 'Piano del giorno'], ['manual', 'Manuale']]
+          ${[['flat', 'Flat (% fissa)'], ['kelly', 'Kelly'], ['units', 'Unità a fiducia'], ['target', 'Profitto fisso'], ['masaniello', 'Masaniello'], ['cycle', 'Ciclo progressivo'], ['piano', 'Piano del giorno'], ['live', 'Segnale live'], ['manual', 'Manuale']]
             .map(([k, l]) => `<option value="${k}" ${b.strategy === k ? 'selected' : ''}>${l}</option>`).join('')}
         </select></label>
       <label class="field" id="mSel">Masaniello
@@ -905,7 +913,7 @@ function openBet(id, preset = {}) {
     }
     store.upsert('bets', item);
     // Il Masaniello si sceglie dalla sua scheda: non diventa la strategia predefinita.
-    const lastStrategy = item.strategy === 'masaniello' || item.strategy === 'cycle' ? d.settings.lastStrategy : item.strategy;
+    const lastStrategy = ['masaniello', 'cycle', 'piano', 'live'].includes(item.strategy) ? d.settings.lastStrategy : item.strategy;
     if (d.settings.lastStrategy !== lastStrategy || d.settings.lastBookmaker !== item.bookmaker) {
       store.updateSettings({ lastStrategy, lastBookmaker: item.bookmaker });
     }
@@ -1568,7 +1576,7 @@ function renderStats() {
     competition: ['Competizione', (b) => b.competition],
     market: ['Mercato', (b) => b.market],
     bookmaker: ['Bookmaker', (b) => b.bookmaker],
-    strategy: ['Strategia', (b) => ({ flat: 'Flat', kelly: 'Kelly', units: 'Unità a fiducia', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo progressivo', piano: 'Piano del giorno', manual: 'Manuale' }[b.strategy])],
+    strategy: ['Strategia', (b) => ({ flat: 'Flat', kelly: 'Kelly', units: 'Unità a fiducia', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo progressivo', piano: 'Piano del giorno', live: 'Segnale live', manual: 'Manuale' }[b.strategy])],
     source: ['Fonte', (b) => SG.SOURCES[b.source] || b.source || 'Manuale'],
     odds: ['Fascia di quota', (b) => C.oddsBucket(b.odds)],
     tag: ['Tag', null],

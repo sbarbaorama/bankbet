@@ -842,3 +842,8 @@ button.sg-choice.main:hover { background: color-mix(in srgb, var(--accent) 22%, 
 @media (max-width: 899px) { .lab-list { margin-bottom: 64px; } }
 /* in Segnali si registra dalle righe: il pulsante + coprirebbe le azioni */
 body.on-signals .fab { display: none; }
+/* budget: la riserva live dopo il piano */
+.lab-cap .bar i.gap { background: transparent; }
+.lab-cap .bar i.live { background: var(--warn); }
+.lab-cap .bar i.live-free { background: color-mix(in srgb, var(--warn) 22%, transparent); }
+.lab-unit { display: grid; place-items: center; padding: 0 10px; border: 1px solid var(--border-2); border-left: 0; border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--surface-2); color: var(--text-2); font-size: var(--t-m); }

@@ -12,7 +12,9 @@ import * as sync from './sync.js';
 
 const REQ_KEY = 'bankbet.lab.richieste';
 const REQ_POLL_MS = 20000;
-export const DEFAULT_PIANO = { unitMode: 'eur', unit: 3, budgetMode: 'eur', budget: 15, round: 0.5, maxBets: 0, includeNoValue: true };
+// Budget del giorno: una parte (live) resta per i segnali TotalCorner, il resto è del piano.
+export const DEFAULT_PIANO = { unitMode: 'eur', unit: 3, budgetMode: 'eur', budget: 18, live: 6, round: 0.5, maxBets: 0, includeNoValue: true };
+const DEFAULT_FASCE = { fascia_2: 1.05, fascia_15: 1.0, fascia_1: 0.95 };
 const METODI = [['flat', 'Flat'], ['fasce', 'Fasce'], ['kelly', '¼ Kelly']];
 const GIUDIZIO = { ottimista: 'neg', prudente: 'ev', 'in linea': 'pos', 'pochi dati': 'muted' };
 
@@ -30,13 +32,20 @@ const hhmm = (s) => String(s || '').slice(11, 16);
 const units = (u) => `${nf(u, u % 1 ? 1 : 0)} u`;
 
 export function pianoOpts(settings) {
-  return { ...DEFAULT_PIANO, ...(settings?.piano || {}) };
+  const saved = settings?.piano || {};
+  // Impostazioni salvate prima della riserva live: 15 € diventano 18 €, 6 dei quali per i live.
+  if (saved.live == null && saved.budgetMode !== 'pct' && +saved.budget === 15) return { ...DEFAULT_PIANO, ...saved, budget: 18, live: 6 };
+  return { ...DEFAULT_PIANO, ...saved };
 }
+
+const eur = (v, mode, bankroll) => (mode === 'pct' ? (bankroll * v) / 100 : +v || 0);
 
 // Puntate del piano. bankroll serve solo per unità e budget in percentuale.
 export function pianoPuntate(giocate, opt, bankroll) {
   const unit = opt.unitMode === 'pct' ? (bankroll * opt.unit) / 100 : +opt.unit;
-  const budget = opt.budgetMode === 'pct' ? (bankroll * opt.budget) / 100 : +opt.budget;
+  const budgetTot = eur(opt.budget, opt.budgetMode, bankroll);
+  const live = budgetTot > 0 ? Math.min(budgetTot, eur(opt.live, opt.budgetMode, bankroll)) : 0;
+  const budget = budgetTot > 0 ? budgetTot - live : 0;
   let list = (giocate || []).filter((g) => opt.includeNoValue || !g.senza_valore);
   const escluse = (giocate || []).length - list.length;
   const tagliate = opt.maxBets > 0 ? Math.max(0, list.length - opt.maxBets) : 0;
@@ -63,7 +72,7 @@ export function pianoPuntate(giocate, opt, bankroll) {
   }
   const rows = list.map((g, i) => ({ g, stake: Math.round(stakes[i] * 100) / 100 }));
   total = Math.round(total * 100) / 100;
-  return { unit, budget, rows, total, scaled: scale < 1, escluse, tagliate };
+  return { unit, budget, budgetTot, live, rows, total, scaled: scale < 1, escluse, tagliate };
 }
 
 function presetOf(g, stake) {
@@ -74,6 +83,68 @@ function presetOf(g, stake) {
   preset.strategy = 'piano';
   preset.tags = [preset.tags, `piano ${units(g.unita)}`].filter(Boolean).join(', ');
   return preset;
+}
+
+// ---------- segnali live (TotalCorner) ----------
+// La VM pubblica in laboratorio.json le centrate per tipo di segnale, scelta e minuto; si usa la riga più
+// specifica con abbastanza segnali chiusi e il limite basso dell'intervallo al 90% (p_min).
+export function liveRate(lab, info, chiave, minuto) {
+  const lv = lab?.live;
+  if (!lv?.tassi) return null;
+  const m = +minuto || 0;
+  const da = m < 60 ? 0 : m < 70 ? 60 : 70;
+  for (const [i, d] of [[info, da], [info, null], [null, null]]) {
+    const r = lv.tassi.find((x) => x.info === i && x.chiave === chiave && x.da === d && x.n >= lv.min_n);
+    if (r) return { ...r, recente: lv.recenti?.[chiave] || null };
+  }
+  return null;
+}
+
+// Quote da cui un segnale live si gioca: 1 unità (valore 0,95) e 2 unità (valore 1,05), come il piano.
+export function liveQuote(lab, r) {
+  const f = { ...DEFAULT_FASCE, ...(lab?.piano?.fasce || {}) };
+  const p = r.p_min / 100;
+  return { da: f.fascia_1 / p, due: f.fascia_2 / p };
+}
+
+// Puntate live già registrate oggi (strategia "live").
+export function liveUsed(bets, day) {
+  return (bets || []).filter((b) => b.strategy === 'live' && b.date === day && !b.freebet).reduce((a, b) => a + (+b.stake || 0), 0);
+}
+
+// Puntata suggerita per un segnale live alla quota vista sul bookmaker: valore = p_min × quota, le stesse
+// fasce del piano (2 / 1,5 / 1 unità), niente sotto la fascia più bassa, mai oltre la riserva live rimasta.
+export function liveStake(ctx, odds, existingStake = 0) {
+  const { money } = deps;
+  const lab = deps.lab();
+  const r = liveRate(lab, ctx.info, ctx.chiave, ctx.minuto);
+  if (!r) return { amount: null, text: 'Pochi segnali chiusi per questa scelta: puntata a mano' };
+  const opt = pianoOpts(deps.settings());
+  const p = pianoPuntate([], opt, deps.bankroll());
+  const f = { ...DEFAULT_FASCE, ...(lab?.piano?.fasce || {}) };
+  const day = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const used = Math.max(0, liveUsed(deps.getBets(), day) - existingStake);
+  const room = p.live > 0 ? Math.max(0, p.live - used) : Infinity;
+  const base = `centra ${nf(r.p_min, 0)}% (prudente, su ${r.n})`;
+  // Over, prossimo gol e vittoria dipendono dallo stesso gol: una seconda scelta raddoppia il rischio.
+  const altra = ctx.evento && (deps.getBets() || []).some((b) => b.strategy === 'live' && b.event === ctx.evento && b.date === day && +b.stake !== existingStake);
+  const calo = r.recente && r.recente.n >= 10 && r.recente.p < r.p_min ? ` · ultima settimana ${nf(r.recente.p, 0)}%: in calo` : '';
+  const warn = (altra ? ' · hai già una scelta su questo segnale: dipende dallo stesso gol' : '') + calo;
+  const q = liveQuote(lab, r);
+  if (!(odds > 1)) return { amount: null, text: `Inserisci la quota: ${base}. Si gioca da ${nf(q.da, 2)} (1 u), da ${nf(q.due, 2)} 2 u${warn}` };
+  const valore = (r.p_min / 100) * odds;
+  const u = valore >= f.fascia_2 ? 2 : valore >= f.fascia_15 ? 1.5 : valore >= f.fascia_1 ? 1 : 0;
+  if (!u) return { amount: null, text: `Valore ${nf(valore, 2)}: non giocare (${base}, serve quota ${nf(q.da, 2)} o più)${warn}` };
+  const step = opt.round > 0 ? +opt.round : 0.01;
+  let amount = Math.max(step, Math.round((u * p.unit) / step) * step);
+  let note = '';
+  if (amount > room) { amount = Math.floor(room / step) * step; note = room > 0 ? ` · ridotta alla riserva live rimasta (${money(room)})` : ' · riserva live di oggi finita'; }
+  return { amount: Math.round(amount * 100) / 100, text: `Valore ${nf(valore, 2)} → ${units(u)} (${base})${note}${warn}` };
+}
+
+// Dati del modulo per registrare una scelta di un segnale TotalCorner con la strategia "live".
+export function liveCtx(item, chiave) {
+  return { info: item.info, chiave, minuto: item.minuto, evento: item.evento };
 }
 
 // ---------- richieste di modifica delle soglie ----------
@@ -190,6 +261,7 @@ export function pianoControls(opt) {
   return `<div class="lab-controls">
     <label class="field">Unità<span class="lab-in"><input data-piano="unit" inputmode="decimal" value="${nf(+opt.unit, opt.unit % 1 ? 2 : 0)}">${mode('unitMode', opt.unitMode)}</span></label>
     <label class="field">Budget del giorno<span class="lab-in"><input data-piano="budget" inputmode="decimal" value="${nf(+opt.budget, opt.budget % 1 ? 2 : 0)}" placeholder="0 = nessuno">${mode('budgetMode', opt.budgetMode)}</span></label>
+    <label class="field">di cui per i live<span class="lab-in"><input data-piano="live" inputmode="decimal" value="${nf(+opt.live, opt.live % 1 ? 2 : 0)}" placeholder="0"><span class="lab-unit">${opt.budgetMode === 'pct' ? '%' : esc(cur)}</span></span></label>
     <label class="field">Arrotonda a<select data-piano="round">${[0.01, 0.1, 0.5, 1].map((x) => `<option value="${x}" ${+opt.round === x ? 'selected' : ''}>${nf(x, 2)} ${esc(cur)}</option>`).join('')}</select></label>
     <label class="field">Giocate al massimo<input data-piano="maxBets" inputmode="numeric" value="${opt.maxBets || ''}" placeholder="tutte"></label>
     <label class="lab-check"><input type="checkbox" data-piano="includeNoValue" ${opt.includeNoValue ? 'checked' : ''}> Includi le giocate senza valore (0,5 u)</label>
@@ -224,13 +296,19 @@ function giocataRow(r, bets) {
 }
 
 // Il budget come capienza: verde la parte già registrata, blu il resto del piano, mai oltre il bordo.
+// Il budget del giorno come capienza: piano (verde registrato, blu da registrare) poi la riserva live
+// (ambra quella già giocata), mai oltre il bordo.
 function capienza(p, bets) {
   const { money } = deps;
+  const tot = p.budgetTot || p.budget;
   const reg = p.rows.filter((r) => deps.isRegistered(r.g, bets)).reduce((a, r) => a + r.stake, 0);
-  const pct = (v) => Math.max(0, Math.min(100, (v / p.budget) * 100)).toFixed(1);
+  const day = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const liveUsati = Math.min(p.live, liveUsed(bets, day));
+  const pct = (v) => Math.max(0, Math.min(100, (v / tot) * 100)).toFixed(1);
   const libero = Math.max(0, p.budget - p.total);
-  return `<div class="lab-cap"><span>${money(p.total)} su ${money(p.budget)}</span><span class="mono">${libero > 0 ? `liberi ${money(libero)}` : 'budget pieno'}</span>
-    <div class="bar" role="img" aria-label="Piano ${money(p.total)} su un budget di ${money(p.budget)}, registrati ${money(reg)}"><i class="reg" style="width:${pct(reg)}%"></i><i style="width:${pct(p.total - reg)}%"></i></div></div>`;
+  const liveTxt = p.live > 0 ? ` · live ${money(liveUsati)} su ${money(p.live)}` : '';
+  return `<div class="lab-cap"><span>piano ${money(p.total)} su ${money(p.budget)}${liveTxt}</span><span class="mono">${libero > 0 ? `liberi ${money(libero)}` : 'piano pieno'}</span>
+    <div class="bar" role="img" aria-label="Budget ${money(tot)}: piano ${money(p.total)} di ${money(p.budget)}, registrati ${money(reg)}; live ${money(liveUsati)} di ${money(p.live)}"><i class="reg" style="width:${pct(reg)}%"></i><i style="width:${pct(p.total - reg)}%"></i><i class="gap" style="width:${pct(p.budget - p.total)}%"></i>${p.live > 0 ? `<i class="live" style="width:${pct(liveUsati)}%"></i><i class="live-free" style="width:${pct(p.live - liveUsati)}%"></i>` : ''}</div></div>`;
 }
 
 export function renderPiano(lab) {
@@ -246,13 +324,13 @@ export function renderPiano(lab) {
     <div class="lab-hero-l">
       <div class="label-caps">Piano ${pn.giorno === today ? 'di oggi' : pn.giorno ? `del ${esc(pn.giorno.split('-').reverse().join('/'))}` : ''}</div>
       <div class="lab-total">${money(p.total)}</div>
-      <div class="hint">${p.rows.length} giocat${p.rows.length === 1 ? 'a' : 'e'} · unità ${money(p.unit)}${p.budget > 0 ? ` · budget ${money(p.budget)}` : ''}${p.scaled ? ' · ridotte in proporzione al budget' : ''}</div>
+      <div class="hint">${p.rows.length} giocat${p.rows.length === 1 ? 'a' : 'e'} · unità ${money(p.unit)}${p.budget > 0 ? ` · budget ${money(p.budgetTot)}${p.live > 0 ? `, ${money(p.live)} per i live` : ''}` : ''}${p.scaled ? ' · ridotte in proporzione al budget' : ''}</div>
     </div>
     <div class="lab-hero-r">
       ${p.rows.length && regCount < p.rows.length ? '<button class="btn primary" data-action="lab-reg-all">Registra tutte</button>' : ''}
       ${regCount ? `<div class="hint">${regCount} già registrat${regCount === 1 ? 'a' : 'e'}</div>` : ''}
     </div>
-    ${p.budget > 0 ? capienza(p, bets) : ''}</section>`;
+    ${p.budgetTot > 0 ? capienza(p, bets) : ''}</section>`;
   const info = [
     vecchio ? `<div class="alert">Piano del ${esc(pn.giorno)}: la VM non l'ha ancora rifatto oggi (gira alle 8:05, 12:05, 17:05 e 20:05).</div>` : '',
     p.escluse ? `<div class="hint">${p.escluse} giocat${p.escluse === 1 ? 'a' : 'e'} senza valore esclus${p.escluse === 1 ? 'a' : 'e'} (vedi le impostazioni del piano).</div>` : '',
@@ -261,8 +339,8 @@ export function renderPiano(lab) {
   const list = p.rows.length ? `<div class="lab-list">${p.rows.map((r) => giocataRow(r, bets)).join('')}</div>`
     : `<div class="card hint">Nessuna giocata nel piano${pn.fino ? ` fino alle ${hhmm(pn.fino)} di domani` : ''}. Il piano si rifà dopo la bolletta mista del mattino e più volte al giorno.</div>`;
   return `${head}${info}${list}
-    <details class="card lab-settings"><summary><b>Unità e budget</b> <span class="hint">${money(p.unit)} a unità${p.budget > 0 ? ` · ${money(p.budget)} al giorno` : ''}</span></summary>${pianoControls(opt)}
-      <div class="hint">Fascia × unità: 2 u con valore ≥ ${nf(pn.fasce?.fascia_2, 2)}, 1,5 u da ${nf(pn.fasce?.fascia_15, 2)}, 1 u da ${nf(pn.fasce?.fascia_1, 2)}, sotto 0,5 u. Valore = probabilità corretta dalla calibrazione × quota. Se la somma supera il budget, tutte le puntate scendono in proporzione.</div></details>`;
+    <details class="card lab-settings"><summary><b>Unità e budget</b> <span class="hint">${money(p.unit)} a unità${p.budgetTot > 0 ? ` · ${money(p.budgetTot)} al giorno${p.live > 0 ? `, ${money(p.live)} live` : ''}` : ''}</span></summary>${pianoControls(opt)}
+      <div class="hint">Fascia × unità: 2 u con valore ≥ ${nf(pn.fasce?.fascia_2, 2)}, 1,5 u da ${nf(pn.fasce?.fascia_15, 2)}, 1 u da ${nf(pn.fasce?.fascia_1, 2)}, sotto 0,5 u. Valore = probabilità corretta dalla calibrazione × quota. Se la somma supera il budget (meno la parte per i live), tutte le puntate scendono in proporzione. Live: valore = centrate prudenti del segnale × quota che vedi, stesse fasce; sotto la fascia da 1 unità non si gioca.</div></details>`;
 }
 
 // ---------- Lega ----------

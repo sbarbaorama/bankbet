@@ -190,7 +190,12 @@ export const actions = {
     if (!choice?.bankbet) return;
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(choice.bankbet)) if (v != null && v !== '') params.set(k, String(v));
-    deps.openSignal(SG.fromParams(params));
+    const preset = SG.fromParams(params);
+    if (item.progetto === 'totalcorner') {
+      preset.strategy = 'live';
+      preset.live = LAB.liveCtx(item, choice.chiave);
+    }
+    deps.openSignal(preset);
   },
 };
 
@@ -240,7 +245,11 @@ function choiceButton(item, c, k, bets) {
   }
   if (reg) return `<span class="sg-choice reg"><span>${esc(c.etichetta)}</span><small>✓ Registrata</small></span>`;
   const main = c.chiave === 'vittoria' || (c.chiave === 'over' && !item.scelte.some((x) => x.chiave === 'vittoria'));
-  return `<button class="sg-choice${main ? ' main' : ''}" data-action="sg-reg" data-id="${esc(item.id)}" data-k="${k}"><span>${esc(c.etichetta)}</span><small>Registra</small></button>`;
+  const r = LAB.liveRate(state.laboratorio, item.info, c.chiave, item.minuto);
+  const q = r ? LAB.liveQuote(state.laboratorio, r) : null;
+  const f2 = (x) => x.toFixed(2).replace('.', ',');
+  const da = q ? `da ${f2(q.da)}` : 'Registra';
+  return `<button class="sg-choice${main ? ' main' : ''}" data-action="sg-reg" data-id="${esc(item.id)}" data-k="${k}"${q ? ` title="Centra ${Math.round(r.p_min)}% (prudente, su ${r.n} segnali): si gioca con quota da ${f2(q.da)} (1 unità), da ${f2(q.due)} 2 unità"` : ''}><span>${esc(c.etichetta)}</span><small>${da}</small></button>`;
 }
 
 function itemHead(item, right, rightCls = '') {
