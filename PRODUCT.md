@@ -28,7 +28,7 @@ Non è un tipster né un'app del bookmaker: è il quaderno di controllo di chi i
 ## Capabilities and Constraints
 
 - Pagina statica senza build: HTML, CSS e moduli ES; service worker con cache versionata (`sw.js`).
-- Schede: Home (bankroll, KPI, calendario), Schedine, Segnali (Piano, Feed, Rendimento, Lega, Calibrazione, VM), Statistiche, Bankroll, Impostazioni (con Strumenti).
+- Schede: Home (bankroll, KPI, calendario), Schedine, Segnali (Piano, Feed, Mercati, Rendimento, Lega, Calibrazione, VM), Statistiche, Bankroll, Impostazioni (con Strumenti).
 - Staking: flat, Kelly, unità a fiducia, profitto fisso, Masaniello, cicli progressivi, piano del giorno a fasce; simulatore Monte Carlo.
 - Chiusura rapida degli esiti con swipe sul telefono (destra vinta, sinistra persa) e Annulla.
 - Lingua: italiano; numeri e valute in formato italiano (virgola decimale, €).

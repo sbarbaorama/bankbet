@@ -8,6 +8,7 @@
 import * as sync from './sync.js';
 import * as SG from './signals.js';
 import * as LAB from './laboratorio.js';
+import { raggruppa, senzaMercati } from './mercati.js';
 
 const API = 'https://api.github.com';
 const CACHE_KEY = 'bankbet.segnali.v1';
@@ -20,6 +21,7 @@ export const PROJECTS = {
   basketbet: { label: 'BasketBet', short: 'Basket', color: 'var(--s4)', desc: 'NBA' },
   volleybet: { label: 'VolleyBet', short: 'Volley', color: 'var(--s5)', desc: 'pallavolo' },
   mista: { label: 'Bolletta mista', short: 'Mista', color: 'var(--s7)', desc: 'calcio + basket + volley' },
+  mercati: { label: 'Mercati', short: 'Mercati', color: 'var(--s6)', desc: 'tutte le scelte calcolate' },
 };
 const ESITO = { won: ['✓', 'pos', 'centrato'], lost: ['✗', 'neg', 'sbagliato'], void: ['–', 'muted', 'nullo'] };
 const PERIODS = [['7', '7 gg'], ['30', '30 gg'], ['90', '3 mesi'], ['tutto', 'Tutto']];
@@ -35,8 +37,8 @@ const PART_LABEL = { totalcorner: 'TotalCorner', 'bot-betwin': 'Bot Betwin', 'bo
 let deps = null;        // { esc, fmtOdds, openSignal, getBets, rerender, isActive, setNavDot }
 let state = { pronostici: null, stato: null, laboratorio: null, etag: {}, loaded: 0, error: null, loading: false };
 let timer = null;
-export const ui = { sub: 'piano', filter: 'all', period: '30', days: 3 };
-const SUBS = [['piano', 'Piano'], ['feed', 'Feed'], ['rend', 'Rendimento'], ['lega', 'Lega'], ['cal', 'Calibrazione'], ['vm', 'VM']];
+export const ui = { sub: 'piano', filter: 'all', period: '30', days: 3, aperte: new Set() };   // aperte: partite della sezione Mercati con le scelte in vista
+const SUBS = [['piano', 'Piano'], ['feed', 'Feed'], ['mercati', 'Mercati'], ['rend', 'Rendimento'], ['lega', 'Lega'], ['cal', 'Calibrazione'], ['vm', 'VM']];
 
 try {
   const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
@@ -75,7 +77,7 @@ export async function load() {
     state.error = null;
     state.loaded = Date.now();
     if (changed) {
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ pronostici: state.pronostici, stato: state.stato, laboratorio: state.laboratorio, loaded: state.loaded })); } catch { /* spazio pieno: pazienza */ }
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ pronostici: senzaMercati(state.pronostici), stato: state.stato, laboratorio: state.laboratorio, loaded: state.loaded })); } catch { /* spazio pieno: pazienza */ }
     }
   } catch (e) {
     state.error = navigator.onLine === false ? 'Sei offline: dati dell\'ultimo aggiornamento' : e.message;
@@ -145,9 +147,11 @@ const ago = (iso) => {
   return `${Math.round(m / 1440)} giorni fa`;
 };
 
+// I segnali da giocare: i mercati hanno la loro sezione (renderMercati).
 function allItems() {
   const out = [];
   for (const [k, sec] of Object.entries(state.pronostici?.progetti || {})) {
+    if (k === 'mercati') continue;
     for (const p of sec?.pronostici || []) out.push({ ...p, progetto: p.progetto || k });
   }
   return out;
@@ -184,6 +188,11 @@ export const actions = {
   'sg-period'(el) { ui.period = el.dataset.p; deps.rerender(); },
   'sg-more'() { ui.days += 7; deps.rerender(); },
   'sg-refresh'() { load(); },
+  'sg-match'(el) {
+    const { id } = el.dataset;
+    if (!ui.aperte.delete(id)) ui.aperte.add(id);
+    deps.rerender();
+  },
   'sg-reg'(el) {
     const item = allItems().find((p) => p.id === el.dataset.id);
     const choice = item?.scelte?.[+el.dataset.k];
@@ -223,7 +232,7 @@ export function render(view) {
       : `<div class="card hint">${state.loading || !state.loaded ? 'Carico i pronostici…' : 'Nessun pronostico pubblicato dalla VM: controlla la sezione [pronostici] del config.ini e che il lavoro core.pronostici sia girato almeno una volta.'}</div>`;
   } else {
     body = (state.error ? `<div class="alert">${esc(state.error)}</div>` : '') +
-      (ui.sub === 'rend' ? renderRend() : ui.sub === 'vm' ? renderVm() : renderFeed());
+      (ui.sub === 'rend' ? renderRend() : ui.sub === 'vm' ? renderVm() : ui.sub === 'mercati' ? renderMercati() : renderFeed());
   }
   view.innerHTML = `<h2 class="sr-only">Segnali</h2><div class="stack sg">${head}${body}${sync.isConfigured(cfg) ? foot : ''}</div>`;
   LAB.bind(view);
@@ -315,6 +324,8 @@ function closedRow(item, bets) {
   return `<div class="sg-row"><span class="sg-row-l">${projDot(item.progetto)}<b>${esc(item.evento)}</b> <span class="muted">· ${detail}</span>${reg ? ' <span class="sg-mine" title="registrata in BankBet">●</span>' : ''}</span><span class="sg-row-r">${right}</span></div>`;
 }
 
+const label = (l, r = '') => `<div class="sg-label"><span>${l}</span>${r ? `<span>${r}</span>` : ''}</div>`;
+
 function renderFeed() {
   const bets = deps.getBets();
   const items = allItems();
@@ -336,9 +347,8 @@ function renderFeed() {
     if (!byDay.has(p.giorno)) byDay.set(p.giorno, []);
     byDay.get(p.giorno).push(p);
   }
-  const chips = [['all', 'Tutti'], ...Object.entries(PROJECTS).map(([k, v]) => [k, v.short])]
+  const chips = [['all', 'Tutti'], ...Object.entries(PROJECTS).filter(([k]) => k !== 'mercati').map(([k, v]) => [k, v.short])]
     .map(([k, l]) => `<button class="sg-chip${ui.filter === k ? ' on' : ''}" data-action="sg-filter" data-f="${k}" aria-pressed="${ui.filter === k}">${l}${counts[k] ? ` ${counts[k]}` : ''}</button>`).join('');
-  const label = (l, r = '') => `<div class="sg-label"><span>${l}</span>${r ? `<span>${r}</span>` : ''}</div>`;
   let html = `<div class="sg-chips">${chips}</div>`;
   if (live.length) html += label('Live ora') + live.map((p) => itemCard(p, bets)).join('');
   if (open.length) html += label(`Oggi · ${open.length} in attesa`) + open.map((p) => itemCard(p, bets)).join('');
@@ -350,6 +360,43 @@ function renderFeed() {
   }
   if (!live.length && !open.length && !byDay.size) html += '<div class="card hint">Nessun pronostico in questo periodo.</div>';
   if (items.some((p) => p.giorno < minDay)) html += '<button class="btn" data-action="sg-more">Mostra altri giorni</button>';
+  return `<div class="sg-feed">${html}</div>`;
+}
+
+// Partita della sezione Mercati: una riga che si apre sulle scelte, divise per mercato.
+function matchRow(g) {
+  const { esc, fmtOdds } = deps;
+  const open = ui.aperte.has(g.id);
+  const choice = (c) => {
+    const e = ESITO[c.esito];
+    const odds = c.quota ? `<b class="sg-odds">@${fmtOdds(c.quota)}</b>` : c.quota_equa ? `<span class="sg-old" title="1/probabilità del modello: non è la quota di un bookmaker">quota equa ${fmtOdds(c.quota_equa)}</span>` : '';
+    return `<li><span>${esc(c.selezione)}</span><span>${odds}</span><span>${c.prob == null ? '–' : `${Math.round(c.prob)}%`}</span><span class="${e ? e[1] : 'muted'}"${e ? ` title="${e[2]}"` : ''}>${e ? e[0] : '·'}</span></li>`;
+  };
+  const body = open ? `<div class="sg-mk">${g.mercati.map((m) => `<div><h4>${esc(m.nome)}</h4><ul>${m.scelte.map(choice).join('')}</ul></div>`).join('')}</div>` : '';
+  return `<div class="sg-match"><button class="sg-row" data-action="sg-match" data-id="${esc(g.id)}" aria-expanded="${open}">
+    <span class="sg-row-l"><span class="mono muted">${esc(hhmm(g.quando))}</span> <b>${esc(g.evento)}</b> <span class="muted">· ${esc(g.comp || g.sport)}</span></span>
+    <span class="sg-row-r">${g.risultato ? `${esc(g.risultato)} · ` : ''}<span class="muted">${g.n} ${g.n === 1 ? 'scelta' : 'scelte'}</span></span></button>${body}</div>`;
+}
+
+function renderMercati() {
+  const { esc } = deps;
+  const sec = state.pronostici?.progetti?.mercati;
+  const partite = raggruppa(sec?.pronostici || []);
+  if (!partite.length) return '<div class="card hint">Nessun mercato da mostrare: arrivano con i pronostici della VM e, per non riempire la memoria del dispositivo, si vedono solo con la rete.</div>';
+  const now = localIso();
+  const minDay = localIso(new Date(Date.now() - (ui.days - 1) * 864e5)).slice(0, 10);
+  const next = partite.filter((g) => g.quando > now).sort((a, b) => a.quando.localeCompare(b.quando));
+  const past = partite.filter((g) => !(g.quando > now) && g.giorno >= minDay).sort((a, b) => (b.quando || '').localeCompare(a.quando || ''));
+  const byDay = (list) => {
+    const days = new Map();
+    for (const g of list) days.set(g.giorno, [...(days.get(g.giorno) || []), g]);
+    return [...days];
+  };
+  const block = (title, list) => label(title, `${list.length} partit${list.length === 1 ? 'a' : 'e'}`) + `<div class="sg-closed">${list.map(matchRow).join('')}</div>`;
+  let html = '<div class="hint">Tutte le scelte calcolate per ogni partita, anche quelle opposte (Over e Under): servono a misurare i modelli, non sono consigli di giocata.</div>';
+  for (const [day, list] of byDay(next)) html += block(`In arrivo · ${esc(dayLabel(day).toLowerCase())}`, list);
+  for (const [day, list] of byDay(past)) html += block(`Iniziate ${esc(dayLabel(day).toLowerCase())}`, list);
+  if (partite.some((g) => g.giorno < minDay)) html += '<button class="btn" data-action="sg-more">Mostra altri giorni</button>';
   return `<div class="sg-feed">${html}</div>`;
 }
 
@@ -398,6 +445,14 @@ function renderRend() {
         <div class="sg-kpis">${kpi('Giocate', r.pronostici)}${kpi('Centrate', pct(hitV))}${kpi('Previste', r.previsti == null ? '–' : `${Math.round(r.previsti)}%`)}${kpi('Chiuse', r.chiusi)}</div>
         <div class="hint">Senza quote: % di giocate centrate contro la probabilità media del modello. Se le centrate restano sotto le previste, il modello è troppo ottimista.</div>
         ${rows || '<div class="hint">Nessuna giocata chiusa.</div>'}</div>`;
+    }
+    if (k === 'mercati') {
+      const rows = Object.values(r.mercati || {}).map((s) => {
+        const p = s.chiusi ? Math.round((s.centrati / s.chiusi) * 100) : null;
+        const roi = s.con_quota && s.roi != null ? `<span class="${cls(s.roi)}">ROI ${sgn(s.roi)}% su ${s.con_quota}</span>` : 'senza quota';
+        return `<div class="sg-bar sg-bar-mk"><span>${esc(s.etichetta)}</span><span class="bar" role="img" aria-label="${p ?? 0}% centrate"><span style="width:${p ?? 0}%;background:${meta.color}"></span></span><b class="big-num">${pct(p)}</b><small class="muted">${s.centrati}/${s.chiusi} · prev. ${Math.round(s.previsti)}% · ${roi}</small></div>`;
+      }).join('');
+      return `<div class="card stack">${head}<div class="hint"><b>${r.chiusi}</b> scelte chiuse · % centrate contro quella prevista. Dove si registrano entrambi i lati (Over e Under, Goal e No Goal) gli errori opposti si compensano: la % da sola non dice se il modello è buono.</div>${rows || '<div class="hint">Nessuna scelta chiusa.</div>'}</div>`;
     }
     const hit = r.chiusi ? Math.round((r.centrati / r.chiusi) * 100) : null;
     const split = k === 'mista' ? ['con_volley', 'senza_volley'].filter((x) => r[x]?.chiusi)

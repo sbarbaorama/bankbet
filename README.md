@@ -21,6 +21,7 @@ Web app (PWA) per registrare scommesse e gestire il bankroll. Funziona su PC e s
 - **Segnali da Telegram**: i bot TotalCorner e Betwin aggiungono ai messaggi il link *Registra su BankBet*, che apre la nuova scommessa già compilata (partita, campionato, mercato, selezione, quota, probabilità, note); le bollette di Betwin arrivano come multipla con tutte le selezioni. In alternativa *Incolla segnale* legge il testo copiato da Telegram (anche più partite nello stesso messaggio) e, con l'app installata su Android, BankBet compare nel menu *Condividi*. La fonte resta sulla scommessa ed è analizzabile in Statistiche.
 - **Segnali** (scheda in basso): i pronostici di betting_max letti dalla VM, nello stesso repository della sincronizzazione (`pronostici.json` e `stato.json`, scritti dalla VM, mai dall'app).
   - *Feed*: segnali TotalCorner live con le tre scelte (Over 0.5, vittoria, prossimo gol), pronostici Betwin e BasketBet in attesa (con la quota aggiornata dal pre-partita) e quelli chiusi giorno per giorno con l'esito. **Registra** apre la nuova scommessa già compilata; quelle già in BankBet (stesso riferimento e stessa scelta) compaiono come *Registrata*.
+  - *Mercati*: tutte le scelte che betting_max calcola per ogni partita (fino a 24: Over/Under, Goal/No Goal, doppia chance, multigol, primo tempo, risultato esatto, corner...), raccolte per partita e tenute fuori dal Feed. Servono a misurare i modelli, non a giocare: non hanno il pulsante *Registra* e non vengono salvate sul dispositivo.
   - *Rendimento*: per progetto e periodo (7, 30, 90 giorni, tutto), a 1 unità sulla quota segnalata: pronostici, centrati, ROI, CLV e grafico del profitto; per TotalCorner la % di centrati per scelta. Non sono le tue giocate: quelle restano in Statistiche.
   - *VM*: problemi aperti, servizio, bot, quota API, risorse, database, backup e ultimi lavori.
   
@@ -65,6 +66,8 @@ Le modifiche fatte su dispositivi diversi vengono unite record per record (vince
 ## Sviluppo locale
 
 Nessuna dipendenza né build: sono file statici.
+
+I test usano solo Node: `npm test`.
 
 ```bash
 python -m http.server 8765
