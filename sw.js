@@ -11,6 +11,7 @@ const SHELL = [
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 
+// cache: 'reload' riscarica tutti i file a ogni nuova versione di questo file, anche a parità di CACHE.
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)

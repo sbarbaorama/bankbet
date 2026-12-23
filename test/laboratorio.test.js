@@ -12,38 +12,28 @@ const NEGATIVA = g('neg', { quota: 1.4, valore: 0.84, unita: 0.5, senza_valore: 
 const VOLLEY = g('vol', { progetto: 'volleybet', quota: 1.15, stimata: true, valore: 0.977, unita: 1, quota_min: 1.18 });
 const ids = (list) => list.map((x) => (x.g || x).id);
 
-test('nessuna puntata con valore atteso negativo, senza quota o con quota stimata', () => {
+const unita = (p) => Object.fromEntries(p.rows.map((r) => [r.g.id, r.u]));
+
+test('le giocate poco convenienti restano nel piano con la puntata minima', () => {
   const senzaQuota = g('noq', { quota: null, valore: null, unita: 0.5, senza_valore: true });
-  const p = LAB.pianoPuntate([g('ok'), NEGATIVA, VOLLEY, senzaQuota], opt(), 100);
-  assert.deepEqual(ids(p.rows), ['ok']);
-  assert.deepEqual(ids(p.escluse), ['neg', 'vol', 'noq']);
-  assert.equal(p.total, 6);
+  const p = LAB.pianoPuntate([g('ok'), NEGATIVA, VOLLEY, senzaQuota], opt({ budget: 0 }), 100);
+  assert.deepEqual(unita(p), { ok: 2, neg: 0.5, vol: 0.5, noq: 0.5 });
+  assert.deepEqual(p.rows.map((r) => r.stake), [6, 1.5, 1.5, 1.5]);
 });
 
-test('valore sotto 1 escluso anche se il motore assegna ancora 1 unità', () => {
+test('valore sotto 1: puntata minima anche se il motore assegna ancora 1 unità', () => {
   const p = LAB.pianoPuntate([g('a', { valore: 0.97, unita: 1 }), g('b', { valore: 1, unita: 1.5 })], opt(), 100);
-  assert.deepEqual(ids(p.rows), ['b']);
+  assert.deepEqual(unita(p), { a: 0.5, b: 1.5 });
 });
 
-test('quota stimata esclusa anche con valore alto', () => {
-  assert.equal(LAB.pianoPuntate([{ ...VOLLEY, valore: 1.2, unita: 2 }], opt(), 100).rows.length, 0);
+test('quota stimata: puntata minima anche con valore alto', () => {
+  assert.deepEqual(unita(LAB.pianoPuntate([{ ...VOLLEY, valore: 1.2, unita: 2 }], opt(), 100)), { vol: 0.5 });
 });
 
-test('0 unità non diventano la puntata minima', () => {
-  const p = LAB.pianoPuntate([g('a', { valore: 1, unita: 0 })], opt(), 100);
-  assert.equal(p.rows.length, 0);
-  assert.equal(p.total, 0);
-});
-
-test('la vecchia impostazione "includi senza valore" salvata non riapre le puntate', () => {
-  const o = LAB.pianoOpts({ piano: { includeNoValue: true, budget: 18, live: 6 } });
-  assert.equal(LAB.pianoPuntate([NEGATIVA], o, 100).rows.length, 0);
-});
-
-test('le escluse non consumano il numero massimo di giocate', () => {
-  const p = LAB.pianoPuntate([NEGATIVA, VOLLEY, g('a'), g('b')], opt({ maxBets: 1 }), 100);
-  assert.deepEqual(ids(p.rows), ['a']);
-  assert.equal(p.tagliate, 1);
+test('chi spegne "Includi le giocate poco convenienti" le toglie tutte dal piano', () => {
+  const p = LAB.pianoPuntate([g('ok'), NEGATIVA, VOLLEY], opt({ includeNoValue: false }), 100);
+  assert.deepEqual(unita(p), { ok: 2 });
+  assert.equal(p.escluse, 2);
 });
 
 function avvia(giocate) {
@@ -58,21 +48,29 @@ function avvia(giocate) {
   return { lab, salvate };
 }
 
-test('la pagina mostra le escluse a parte, con la quota minima e senza pulsante', () => {
+test('la pagina segnala le poco convenienti, con la quota da cui conviene e il pulsante', () => {
   const { lab } = avvia([g('ok'), NEGATIVA, VOLLEY]);
   const html = LAB.renderPiano(lab);
-  assert.match(html, /2 giocate senza puntata/);
-  assert.match(html, /da quota <b>1\.18<\/b>/);
-  assert.match(html, /data-id="ok"/);
-  assert.doesNotMatch(html, /data-id="(neg|vol)"/);
-  assert.doesNotMatch(html, /includeNoValue/);
+  assert.match(html, /2 giocate poco convenienti/);
+  assert.match(html, /class="lab-tag">poco conveniente</);
+  assert.match(html, /class="lab-tag">quota stimata</);
+  assert.match(html, /conviene da quota <b>1\.18<\/b>/);
+  for (const id of ['ok', 'neg', 'vol']) assert.match(html, new RegExp(`data-id="${id}"`));
+  assert.equal(html.match(/lab-row novalue/g).length, 2);
 });
 
-test('"Registra" e "Registra tutte" saltano le escluse', () => {
+test('senza giocate poco convenienti non c\'è nessun avviso', () => {
+  const { lab } = avvia([g('ok')]);
+  assert.doesNotMatch(LAB.renderPiano(lab), /giocat[ae] poco convenient[ei] con/);
+});
+
+test('"Registra tutte" avvisa delle poco convenienti e lascia a mano le quote stimate', () => {
   const { salvate } = avvia([g('ok'), NEGATIVA, VOLLEY]);
-  globalThis.confirm = () => true;
+  let testo = '';
+  globalThis.confirm = (t) => { testo = t; return true; };
   LAB.actions['lab-reg-all']();
-  assert.deepEqual(salvate.map((b) => b.stake), ['6']);
-  LAB.actions['lab-reg']({ dataset: { id: 'neg' } });
-  assert.equal(salvate.length, 1);
+  assert.match(testo, /1 è poco conveniente/);
+  assert.deepEqual(salvate.map((b) => [b.stake, b.tags]), [['6', 'piano 2 u'], ['1.5', 'piano 0,5 u']]);
+  LAB.actions['lab-reg']({ dataset: { id: 'vol' } });
+  assert.deepEqual([salvate[2].stake, salvate[2].tags], ['1.5', 'piano 0,5 u']);
 });
