@@ -722,8 +722,6 @@ button.sg-choice.main:hover { background: color-mix(in srgb, var(--accent) 22%, 
 .lab-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .lab-in input { border-radius: var(--r-sm) 0 0 var(--r-sm); text-align: right; }
 .lab-in select { width: auto; border-radius: 0 var(--r-sm) var(--r-sm) 0; border-left: 0; background: var(--surface-2); color: var(--text-2); }
-.lab-check { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 8px; font-size: var(--t-m); color: var(--text-2); cursor: pointer; min-height: 32px; }
-.lab-check input { width: 16px; height: 16px; min-height: 0; accent-color: var(--accent); }
 
 /* Lega */
 .lab-head { align-items: center; }
@@ -813,7 +811,7 @@ button.sg-choice.main:hover { background: color-mix(in srgb, var(--accent) 22%, 
   .chip-edit { min-height: 44px; }
   .chip-edit button { min-width: 40px; min-height: 40px; }
   .lab-prop { min-height: 36px; }
-  .check, .lab-check { min-height: 44px; }
+  .check { min-height: 44px; }
 }
 /* spazio per il pulsante + in fondo alle pagine su telefono */
 @media (max-width: 899px) { main { padding-bottom: 96px; } }

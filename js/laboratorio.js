@@ -13,7 +13,7 @@ import * as sync from './sync.js';
 const REQ_KEY = 'bankbet.lab.richieste';
 const REQ_POLL_MS = 20000;
 // Budget del giorno: una parte (live) resta per i segnali TotalCorner, il resto è del piano.
-export const DEFAULT_PIANO = { unitMode: 'eur', unit: 3, budgetMode: 'eur', budget: 18, live: 6, round: 0.5, maxBets: 0, includeNoValue: true };
+export const DEFAULT_PIANO = { unitMode: 'eur', unit: 3, budgetMode: 'eur', budget: 18, live: 6, round: 0.5, maxBets: 0 };
 const DEFAULT_FASCE = { fascia_2: 1.05, fascia_15: 1.0, fascia_1: 0.95 };
 const METODI = [['flat', 'Flat'], ['fasce', 'Fasce'], ['kelly', '¼ Kelly']];
 const GIUDIZIO = { ottimista: 'neg', prudente: 'ev', 'in linea': 'pos', 'pochi dati': 'muted' };
@@ -40,14 +40,18 @@ export function pianoOpts(settings) {
 
 const eur = (v, mode, bankroll) => (mode === 'pct' ? (bankroll * v) / 100 : +v || 0);
 
-// Puntate del piano. bankroll serve solo per unità e budget in percentuale.
+// Una giocata riceve una puntata solo con una quota reale e un ritorno atteso di almeno 1 per euro puntato.
+// Il controllo c'è anche qui perché laboratorio.json può venire da un motore che dava 0,5 unità a tutte.
+const giocabile = (g) => g.quota > 1 && !g.stimata && !g.senza_valore && g.valore >= 1 && g.unita > 0;
+
+// Puntate del piano; in "escluse" le giocate che non si giocano. bankroll serve solo per unità e budget in percentuale.
 export function pianoPuntate(giocate, opt, bankroll) {
   const unit = opt.unitMode === 'pct' ? (bankroll * opt.unit) / 100 : +opt.unit;
   const budgetTot = eur(opt.budget, opt.budgetMode, bankroll);
   const live = budgetTot > 0 ? Math.min(budgetTot, eur(opt.live, opt.budgetMode, bankroll)) : 0;
   const budget = budgetTot > 0 ? budgetTot - live : 0;
-  let list = (giocate || []).filter((g) => opt.includeNoValue || !g.senza_valore);
-  const escluse = (giocate || []).length - list.length;
+  let list = (giocate || []).filter(giocabile);
+  const escluse = (giocate || []).filter((g) => !giocabile(g));
   const tagliate = opt.maxBets > 0 ? Math.max(0, list.length - opt.maxBets) : 0;
   if (opt.maxBets > 0) list = list.slice(0, opt.maxBets);
   const raw = list.map((g) => g.unita * unit);
@@ -264,34 +268,35 @@ export function pianoControls(opt) {
     <label class="field">di cui per i live<span class="lab-in"><input data-piano="live" inputmode="decimal" value="${nf(+opt.live, opt.live % 1 ? 2 : 0)}" placeholder="0"><span class="lab-unit">${opt.budgetMode === 'pct' ? '%' : esc(cur)}</span></span></label>
     <label class="field">Arrotonda a<select data-piano="round">${[0.01, 0.1, 0.5, 1].map((x) => `<option value="${x}" ${+opt.round === x ? 'selected' : ''}>${nf(x, 2)} ${esc(cur)}</option>`).join('')}</select></label>
     <label class="field">Giocate al massimo<input data-piano="maxBets" inputmode="numeric" value="${opt.maxBets || ''}" placeholder="tutte"></label>
-    <label class="lab-check"><input type="checkbox" data-piano="includeNoValue" ${opt.includeNoValue ? 'checked' : ''}> Includi le giocate senza valore (0,5 u)</label>
   </div>`;
 }
 
+// r.stake manca nelle giocate escluse: niente puntata né pulsante, solo la quota da cui converrebbero.
 function giocataRow(r, bets) {
   const { esc, fmtOdds, money } = deps;
   const g = r.g;
+  const esclusa = r.stake == null;
   const reg = deps.isRegistered(g, bets);
   const proj = deps.project(g.progetto);
   const what = g.tipo === 'bolletta' ? esc(g.etichetta || 'Multipla') : `${esc(g.mercato || '')} · <b>${esc(g.selezione || '')}</b>`;
   const quota = g.quota ? `${g.stimata ? '≈' : ''}${fmtOdds(g.quota)}` : '–';
   const valore = g.valore == null ? 'senza quota' : `valore ${nf(g.valore, 2)}`;
   const legs = g.selezioni?.length ? `<details class="lab-legs"><summary>${g.selezioni.length} selezioni</summary><ul>${g.selezioni.map((s) => `<li><span class="mono">${esc(hhmm(s.quando))}</span> ${esc(s.evento)} · <b>${esc(s.selezione)}</b>${s.quota ? ` @${fmtOdds(s.quota)}` : ''}</li>`).join('')}</ul></details>` : '';
-  const note = [g.stimata ? `quota stimata: gioca solo da <b>${fmtOdds(g.quota_min)}</b> in su` : '', ...g.motivi.map(esc)].filter(Boolean);
-  return `<article class="lab-row${g.senza_valore ? ' novalue' : ''}${reg ? ' done' : ''}">
+  const note = [esclusa && g.quota_min ? `conviene solo da quota <b>${fmtOdds(g.quota_min)}</b> in su` : '', ...g.motivi.map(esc)].filter(Boolean);
+  return `<article class="lab-row${esclusa ? ' novalue' : ''}${reg ? ' done' : ''}">
     <div class="lab-time"><span class="mono">${esc(hhmm(g.inizio)) || '—'}</span><i class="sg-dot" style="background:${proj.color}" title="${esc(proj.label)}"></i></div>
     <div class="lab-main">
       <div class="lab-meta">${esc(proj.label)}${g.comp ? ` · ${esc(g.comp)}` : ''}</div>
       <div class="lab-title">${esc(g.evento)}</div>
       <div class="lab-what">${what} <span class="lab-q">@${quota}</span></div>
-      <div class="lab-nums"><span title="probabilità del modello → corretta con la calibrazione">prob ${nf(g.prob, 0)}% → <b>${nf(g.prob_cal, 0)}%</b></span><span class="${g.senza_valore ? 'muted' : 'pos'}">${valore}</span>${g.senza_valore ? '<span class="lab-tag">senza valore</span>' : ''}</div>
+      <div class="lab-nums"><span title="probabilità del modello → corretta con la calibrazione">prob ${nf(g.prob, 0)}% → <b>${nf(g.prob_cal, 0)}%</b></span><span class="${esclusa ? 'muted' : 'pos'}">${valore}</span>${esclusa ? `<span class="lab-tag">${!g.quota ? 'senza quota' : g.stimata ? 'quota stimata' : 'senza valore'}</span>` : ''}</div>
       ${note.length ? `<div class="lab-note">${note.join(' · ')}</div>` : ''}
       ${legs}
     </div>
     <div class="lab-stake">
-      <div class="lab-eur">${money(r.stake)}</div>
-      <div class="lab-u">${units(g.unita)}</div>
-      ${reg ? '<span class="lab-reg-done">Registrata</span>' : `<button class="btn small outline" data-action="lab-reg" data-id="${esc(g.id)}">Registra</button>`}
+      <div class="lab-eur">${esclusa ? '–' : money(r.stake)}</div>
+      <div class="lab-u">${esclusa ? 'non si gioca' : units(g.unita)}</div>
+      ${reg ? '<span class="lab-reg-done">Registrata</span>' : esclusa ? '' : `<button class="btn small outline" data-action="lab-reg" data-id="${esc(g.id)}">Registra</button>`}
     </div></article>`;
 }
 
@@ -333,14 +338,17 @@ export function renderPiano(lab) {
     ${p.budgetTot > 0 ? capienza(p, bets) : ''}</section>`;
   const info = [
     vecchio ? `<div class="alert">Piano del ${esc(pn.giorno)}: la VM non l'ha ancora rifatto oggi (gira alle 8:05, 12:05, 17:05 e 20:05).</div>` : '',
-    p.escluse ? `<div class="hint">${p.escluse} giocat${p.escluse === 1 ? 'a' : 'e'} senza valore esclus${p.escluse === 1 ? 'a' : 'e'} (vedi le impostazioni del piano).</div>` : '',
     p.tagliate ? `<div class="hint">${p.tagliate} giocate oltre il massimo che hai scelto.</div>` : '',
   ].join('');
   const list = p.rows.length ? `<div class="lab-list">${p.rows.map((r) => giocataRow(r, bets)).join('')}</div>`
+    : p.escluse.length ? '<div class="card hint">Oggi nessuna giocata conviene alle quote del piano: niente puntate.</div>'
     : `<div class="card hint">Nessuna giocata nel piano${pn.fino ? ` fino alle ${hhmm(pn.fino)} di domani` : ''}. Il piano si rifà dopo la bolletta mista del mattino e più volte al giorno.</div>`;
-  return `${head}${info}${list}
+  const nEsc = p.escluse.length;
+  const escluse = nEsc ? `<details class="card lab-settings"><summary><b>${nEsc} giocat${nEsc === 1 ? 'a' : 'e'} senza puntata</b> <span class="hint">in media in perdita, o senza una quota reale</span></summary>
+      <div class="lab-list">${p.escluse.map((g) => giocataRow({ g }, bets)).join('')}</div></details>` : '';
+  return `${head}${info}${list}${escluse}
     <details class="card lab-settings"><summary><b>Unità e budget</b> <span class="hint">${money(p.unit)} a unità${p.budgetTot > 0 ? ` · ${money(p.budgetTot)} al giorno${p.live > 0 ? `, ${money(p.live)} live` : ''}` : ''}</span></summary>${pianoControls(opt)}
-      <div class="hint">Fascia × unità: 2 u con valore ≥ ${nf(pn.fasce?.fascia_2, 2)}, 1,5 u da ${nf(pn.fasce?.fascia_15, 2)}, 1 u da ${nf(pn.fasce?.fascia_1, 2)}, sotto 0,5 u. Valore = probabilità corretta dalla calibrazione × quota. Se la somma supera il budget (meno la parte per i live), tutte le puntate scendono in proporzione. Live: valore = centrate prudenti del segnale × quota che vedi, stesse fasce; sotto la fascia da 1 unità non si gioca.</div></details>`;
+      <div class="hint">Fascia × unità: 2 u con valore ≥ ${nf(pn.fasce?.fascia_2, 2)}, 1,5 u da ${nf(pn.fasce?.fascia_15, 2)}, 1 u da ${nf(pn.fasce?.fascia_1, 2)}. Con valore sotto 1 o senza una quota reale non si gioca, qualunque sia la fascia. Valore = probabilità corretta dalla calibrazione × quota. Se la somma supera il budget (meno la parte per i live), tutte le puntate scendono in proporzione. Live: valore = centrate prudenti del segnale × quota che vedi, stesse fasce; sotto la fascia da 1 unità non si gioca.</div></details>`;
 }
 
 // ---------- Lega ----------
