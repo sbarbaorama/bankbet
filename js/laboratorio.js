@@ -385,7 +385,7 @@ export function renderLega(lab) {
   const rows = lg.strategie.map((s, i) => {
     const m = s.metodi[ui.metodo] || {};
     const flat = s.metodi.flat || {};
-    const tags = [!flat.affidabile ? '<span class="lab-tag">poche giocate</span>' : '', s.stimata ? '<span class="lab-tag" title="volley senza quote: quota stimata 1/(p+margine)">quote stimate</span>' : ''].join('');
+    const tags = [!flat.affidabile ? '<span class="lab-tag">poche partite</span>' : '', s.stimata ? '<span class="lab-tag" title="volley senza quote: quota stimata 1/(p+margine)">quote stimate</span>' : ''].join('');
     const fw = m.avanti?.chiuse ? `<span>dal ${esc((lg.dal || '').split('-').reverse().join('/'))}: ${m.avanti.chiuse} chiuse, ROI <b class="${cls(m.avanti.roi)}">${sgn(m.avanti.roi)}%</b></span>` : '';
     return `<article class="lab-league${!flat.affidabile ? ' thin' : ''}">
       <div class="lab-rank">${i + 1}</div>
@@ -409,7 +409,7 @@ export function renderLega(lab) {
       </div></article>`;
   }).join('');
   return `<div class="spread lab-head">${seg}<span class="hint">bankroll virtuale ${nf(par.bankroll, 0)} · unità ${nf(par.unita, 0)} · budget ${nf(par.budget, 0)}</span></div>
-    <div class="hint">Le stesse giocate, con tre modi di puntare. La barra è il ROI con l'intervallo al 90%: finché attraversa lo zero, la strategia non si distingue dal caso. In alto quelle con almeno 30 giocate chiuse.</div>
+    <div class="hint">Le stesse giocate, con tre modi di puntare. La barra è il ROI con l'intervallo al 90%: finché attraversa lo zero, la strategia non si distingue dal caso. In alto quelle con almeno 30 partite chiuse, di cui almeno 5 in utile e 5 in perdita.</div>
     <div class="lab-list">${rows || '<div class="card hint">Nessuna strategia con giocate chiuse.</div>'}</div>
     <div class="hint">Flat = sempre 1 unità · Fasce = il metodo del piano · ¼ Kelly = un quarto di Kelly sulla probabilità calibrata, al massimo il 5% del bankroll (0 quando la quota non ha valore).</div>`;
 }
