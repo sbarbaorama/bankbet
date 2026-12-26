@@ -885,6 +885,8 @@ body.on-signals .fab { display: none; }
 .sis-es[data-stimata] [data-sis="odds"] { border-color: var(--warn); }
 .sis-a { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 input[readonly] { color: var(--muted); }
+.sis-list + .t-foot { flex-wrap: wrap; gap: 2px 12px; }
+.sis-list + .t-foot b { white-space: nowrap; }
 .sis-list { list-style: none; margin: 0; padding: 0 14px 10px; display: flex; flex-direction: column; gap: 6px; font-size: var(--t-s); }
 .sis-list li { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; }
 .sis-list .es { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--text-2); }
