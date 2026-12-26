@@ -2,6 +2,7 @@ import * as store from './store.js';
 import * as sync from './sync.js';
 import * as C from './calc.js';
 import * as S from './staking.js';
+import * as SIS from './sistema.js';
 import * as SG from './signals.js';
 import * as SGN from './segnali.js';
 import * as LAB from './laboratorio.js';
@@ -571,27 +572,34 @@ function kpi(label, value, sub, infoKey) {
   return `<div class="kpi"><div class="label">${label}${infoKey ? info(infoKey) : ''}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
 }
 
+const vinteTesto = (s) => { const n = SIS.colonneVinte(s); return n === 1 ? '1 colonna vinta' : `${n} colonne vinte`; };
+
 function betItem(b) {
   const settled = C.isSettled(b);
   const p = C.betProfit(b);
   const head = [b.sport, b.competition, fmtDate(b.date)].filter(Boolean).join(' · ');
   const isMulti = !!(b.legs && b.legs.length);
-  const pick = isMulti
-    ? [b.legs.map((l) => `${l.status === 'won' ? '✓' : l.status === 'lost' ? '✕' : l.status === 'void' ? '↺' : '○'} ${l.selection || l.event}`).join(', '), b.bookmaker].filter(Boolean).join(' · ')
+  const segno = (l) => (l.status === 'won' ? '✓' : l.status === 'lost' ? '✕' : l.status === 'void' ? '↺' : '○');
+  const pick = b.sistema
+    ? [SIS.descrizione(b.sistema), b.bookmaker].filter(Boolean).join(' · ')
+    : isMulti
+    ? [b.legs.map((l) => `${segno(l)} ${l.selection || l.event}`).join(', '), b.bookmaker].filter(Boolean).join(' · ')
     : [[b.market, b.selection].filter(Boolean).join(': '), b.bookmaker].filter(Boolean).join(' · ');
-  const strat = [isMulti ? `Multipla ×${b.legs.length}` : '', b.freebet ? 'Freebet' : '', STRAT_LABEL[b.strategy] || ''].filter(Boolean)
+  const strat = [b.sistema ? 'Sistema' : '', isMulti ? `Multipla ×${b.legs.length}` : '', b.freebet ? 'Freebet' : '', STRAT_LABEL[b.strategy] || ''].filter(Boolean)
     .map((x) => `<span class="chip strat">${x}</span>`).join('');
   return `
-    <div class="bet ${settled ? 'settled' : ''}" data-action="edit-bet" data-id="${b.id}"${!settled && !(b.legs && b.legs.length) ? ' data-swipe' : ''}>
+    <div class="bet ${settled ? 'settled' : ''}" data-action="edit-bet" data-id="${b.id}"${!settled && !isMulti && !b.sistema ? ' data-swipe' : ''}>
       <div class="t-head"><span>${esc(head)}</span><span class="chips">${strat}<span class="chip ${b.status}">${C.STATUSES[b.status]}</span></span></div>
       <div class="t-body">
         <div style="min-width:0"><div class="title">${esc(b.event || b.selection || 'Scommessa')}</div>${pick ? `<div class="pick">${esc(pick)}</div>` : ''}</div>
-        <div class="odds">${fmtOdds(b.odds)}</div>
-      </div>
+        ${b.sistema ? '' : `<div class="odds">${fmtOdds(b.odds)}</div>`}
+      </div>${b.sistema ? `
+      <ul class="sis-list">${b.sistema.partite.map((p) => `<li><span class="nome">${esc(p.event)}${p.score ? ` <b>${esc(p.score)}</b>` : ''}</span><span class="es">${p.esiti.map((l) => `<span class="${l.status || 'pending'}">${segno(l)} ${esc(l.selection)} <i>${fmtOdds(l.odds)}</i></span>`).join('')}</span></li>`).join('')}</ul>` : ''}
       <div class="t-foot"><span>Puntata <b>${money(b.stake)}</b></span>${settled
         ? `<span>Esito <b class="${cls(p)}">${signed(p)}</b>${C.betBonus(b) > 0.004 ? ` <span class="bonus-tag">bonus ${signed(C.betBonus(b))}</span>` : ''}</span>`
+        : b.sistema ? `<span>Fino a <b>${money(SIS.incassoMassimo(b.sistema, b.freebet))}</b></span>`
         : `<span>Vincita <b>${money((+b.stake || 0) * ((+b.odds || 0) - (b.freebet ? 1 : 0)))}</b></span>`}</div>
-      ${!settled && !isMulti ? `<div class="quick">
+      ${!settled && !isMulti && !b.sistema ? `<div class="quick">
         <button class="btn ok" data-action="settle" data-id="${b.id}" data-status="won">✓ Vinta</button>
         <button class="btn ko" data-action="settle" data-id="${b.id}" data-status="lost">✕ Persa</button>
         <button class="btn vd" data-action="settle" data-id="${b.id}" data-status="void">↺ Rimb.</button>
@@ -603,14 +611,14 @@ function betItem(b) {
 function betRow(b) {
   const p = C.betProfit(b);
   const isMulti = !!(b.legs && b.legs.length);
-  const pick = isMulti ? `Multipla ×${b.legs.length}` : [b.market, b.selection].filter(Boolean).join(': ');
+  const pick = b.sistema ? `Sistema · ${vinteTesto(b.sistema)} su ${SIS.colonne(b.sistema)}` : isMulti ? `Multipla ×${b.legs.length}` : [b.market, b.selection].filter(Boolean).join(': ');
   const bonus = C.betBonus(b);
   const meta = [pick, b.bookmaker, b.freebet ? 'Freebet' : '', bonus > 0.004 ? `bonus ${signed(bonus)}` : ''].filter(Boolean).join(' · ');
   const res = b.status === 'void' ? 'Rimborsata' : b.status === 'cashout' ? `Cashout ${signed(p)}` : signed(p);
   return `<button type="button" class="bet-row" data-action="edit-bet" data-id="${b.id}" aria-label="${esc(`${b.event || 'Scommessa'}, ${C.STATUSES[b.status]}, ${signed(p)}`)}">
     <span class="dot ${b.status}" aria-hidden="true"></span>
     <span class="r-main"><span class="r-title">${esc(b.event || b.selection || 'Scommessa')}</span><span class="r-meta">${esc(meta)}</span></span>
-    <span class="r-side"><span class="r-odds">@${fmtOdds(b.odds)}</span><span class="r-res ${b.status === 'void' ? '' : cls(p)}">${res}</span></span>
+    <span class="r-side"><span class="r-odds">${b.sistema ? '' : `@${fmtOdds(b.odds)}`}</span><span class="r-res ${b.status === 'void' ? '' : cls(p)}">${res}</span></span>
   </button>`;
 }
 
@@ -627,7 +635,7 @@ function filteredBets() {
     .filter((b) => !f.status || (f.status === 'settled' ? C.isSettled(b) : b.status === f.status))
     .filter((b) => !f.sport || b.sport === f.sport)
     .filter((b) => !from || b.date >= from)
-    .filter((b) => !q || [b.event, b.selection, b.market, b.competition, b.bookmaker, b.tags, b.notes, b.sport]
+    .filter((b) => !q || [b.event, b.selection, b.market, b.competition, b.bookmaker, b.tags, b.notes, b.sport, ...(b.sistema?.partite || []).map((p) => p.event)]
       .join(' ').toLowerCase().includes(q))
     .sort((a, b) => (a.date === b.date ? (b.createdAt || 0) - (a.createdAt || 0) : a.date < b.date ? 1 : -1));
 }
@@ -698,12 +706,13 @@ function renderBets() {
 }
 
 function exportCSV(list = filteredBets()) {
-  const rows = [['Data', 'Data esito', 'Sport', 'Competizione', 'Evento', 'Mercato', 'Selezione', 'Bookmaker', 'Quota', 'Quota chiusura', 'Puntata', 'Esito', 'Incasso', 'Profitto', 'Strategia', 'Prob. stimata %', 'Freebet', 'Selezioni multipla', 'Tag', 'Note']];
+  const rows = [['Data', 'Data esito', 'Sport', 'Competizione', 'Evento', 'Mercato', 'Selezione', 'Bookmaker', 'Quota', 'Quota chiusura', 'Puntata', 'Esito', 'Incasso', 'Profitto', 'Strategia', 'Prob. stimata %', 'Freebet', 'Selezioni multipla o sistema', 'Tag', 'Note']];
   const n = (x) => (x === '' || x == null || Number.isNaN(+x) ? '' : String(+x).replace('.', ','));
   for (const b of list) {
     rows.push([b.date, b.settledDate || '', b.sport, b.competition, b.event, b.market, b.selection, b.bookmaker,
-      n(b.odds), n(b.closingOdds), n(b.stake), C.STATUSES[b.status], n(b.payout), n(C.round2(C.betProfit(b))), b.strategy, n(b.prob), b.freebet ? 'sì' : '',
-      (b.legs || []).map((l) => `${l.event} ${l.market} ${l.selection} @${String(l.odds).replace('.', ',')} (${C.LEG_STATUSES[l.status] || ''})`).join(' | '), b.tags, b.notes]);
+      b.sistema ? '' : n(b.odds), n(b.closingOdds), n(b.stake), C.STATUSES[b.status], n(b.payout), n(C.round2(C.betProfit(b))), b.strategy, n(b.prob), b.freebet ? 'sì' : '',
+      b.sistema ? b.sistema.partite.map((p) => `${p.event}: ${p.esiti.map((l) => `${l.market} ${l.selection} @${String(l.odds).replace('.', ',')} (${C.LEG_STATUSES[l.status] || ''})`).join(' / ')}`).join(' | ')
+      : (b.legs || []).map((l) => `${l.event} ${l.market} ${l.selection} @${String(l.odds).replace('.', ',')} (${C.LEG_STATUSES[l.status] || ''})`).join(' | '), b.tags, b.notes]);
   }
   const csv = rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
   download(`bankbet-scommesse-${today()}.csv`, '﻿' + csv, 'text/csv');
@@ -794,6 +803,43 @@ function readLegs(f) {
   })).filter((l) => l.event || l.selection || l.odds > 0);
 }
 
+// ---------- Sistema nel modulo ----------
+function sisEsito(l = {}) {
+  return `<div class="sis-es" data-market="${esc(l.market || '')}"${l.stimata ? ' data-stimata' : ''}>
+    <input data-sis="selection" value="${esc(l.selection || '')}" placeholder="Pronostico" aria-label="Pronostico">
+    <input data-sis="odds" value="${l.odds ? String(l.odds).replace('.', ',') : ''}" inputmode="decimal" placeholder="Quota" aria-label="Quota"${l.stimata ? ' title="Quota stimata: scrivi quella vera"' : ''}>
+    <select data-sis="status" aria-label="Esito del pronostico">${Object.entries(C.LEG_STATUSES).map(([k, t]) => `<option value="${k}" ${(l.status || 'pending') === k ? 'selected' : ''}>${k === 'void' ? 'Rimb.' : t}</option>`).join('')}</select>
+    <button type="button" class="btn small ghost" data-sis-del aria-label="Togli pronostico">✕</button>
+    ${/^multi esiti/i.test(l.market || '') ? `<small>${esc(l.market)}</small>` : ''}
+  </div>`;
+}
+
+function sisPartita(p = {}) {
+  return `<div class="sis-p" data-quando="${esc(p.quando || '')}">
+    <div class="sis-h">
+      <input data-sis="event" value="${esc(p.event || '')}" placeholder="Inter - Milan" aria-label="Partita">
+      <input data-sis="score" value="${esc(p.score || '')}" placeholder="Risultato" autocomplete="off" aria-label="Risultato finale, per esempio 2-1">
+    </div>
+    <div class="sis-e">${(p.esiti?.length ? p.esiti : [{}]).map(sisEsito).join('')}</div>
+    <div class="sis-a"><button type="button" class="btn small ghost" data-sis-add>+ Pronostico</button>
+      <button type="button" class="btn small ghost" data-sis-void>Annullata</button>
+      <button type="button" class="btn small ghost" data-sis-togli>Togli partita</button></div>
+  </div>`;
+}
+
+function readSistema(f) {
+  const val = (el, k) => el.querySelector(`[data-sis="${k}"]`).value.trim();
+  return {
+    colonna: num(f.colonna.value) || 0,
+    partite: $$('.sis-p', f).map((p) => ({
+      event: val(p, 'event'), quando: p.dataset.quando, score: val(p, 'score'),
+      esiti: $$('.sis-es', p).map((e) => ({
+        market: e.dataset.market, selection: val(e, 'selection'), odds: num(val(e, 'odds')) || '', stimata: 'stimata' in e.dataset, status: val(e, 'status'),
+      })).filter((e) => e.selection || e.odds),
+    })).filter((p) => p.event || p.esiti.length),
+  };
+}
+
 // Segnale live in registrazione (tipo, scelta, minuto): serve a suggerire la puntata per fascia.
 let liveCtx = null;
 function openBet(id, preset = {}) {
@@ -810,28 +856,38 @@ function openBet(id, preset = {}) {
   // numeri nei campi con la virgola, come nel resto dell'app
   const dv = (k) => (b[k] === '' || b[k] == null ? '' : esc(String(b[k]).replace('.', ',')));
   const isMulti = !!(b.legs && b.legs.length);
+  const isSis = !!b.sistema;
+  // l'incasso calcolato dalle colonne non si riscrive nel campo: resterebbe fermo correggendo un esito
+  const payoutAuto = isSis && b.status === 'won' && Math.abs(C.betBonus(b)) < 0.006;
   const legsInit = isMulti ? b.legs : [{}, {}];
   const detailsSummary = [fmtDate(b.date), b.sport, b.competition].filter(Boolean).join(' · ');
   const body = `
     <div class="row checks">
       <label class="check"><input type="checkbox" name="isMulti" value="1" ${isMulti ? 'checked' : ''}> Multipla</label>
+      <label class="check"><input type="checkbox" name="isSis" value="1" ${isSis ? 'checked' : ''}> Sistema</label>
       <label class="check"><input type="checkbox" name="freebet" value="1" ${b.freebet ? 'checked' : ''}> Freebet (puntata non tua)</label>
     </div>
     <div class="form-grid">
-      <label class="field full">Evento<input name="event" value="${v('event')}" placeholder="${isMulti ? 'Nome della multipla (opz.)' : 'Inter – Milan'}" autocomplete="off"></label>
+      <label class="field full">Evento<input name="event" value="${v('event')}" placeholder="Inter – Milan" autocomplete="off"></label>
       <div class="full" id="legsBox" ${isMulti ? '' : 'hidden'}>
         <div class="legs">${legsInit.map(legRow).join('')}</div>
         <button type="button" class="btn small" data-leg-add>+ Selezione</button>
       </div>
-      ${choiceField('Mercato', 'market', listOf('markets'), isMulti ? defaultOf('markets') : b.market ?? '', 'Scrivi il mercato', 'single')}
-      <label class="field single">Selezione<input name="selection" value="${isMulti ? '' : v('selection')}" placeholder="1"></label>
-      <label class="field">Quota<input name="odds" inputmode="decimal" value="${dv('odds')}" required placeholder="1,85"></label>
+      <div class="full" id="sisBox" ${isSis ? '' : 'hidden'}>
+        <div class="sis">${(isSis ? b.sistema.partite : [{}, {}]).map(sisPartita).join('')}</div>
+        <button type="button" class="btn small" data-sis-partita>+ Partita</button>
+        <p class="hint">Scrivi il risultato finale e gli esiti si segnano da soli; i corner si segnano a mano.</p>
+      </div>
+      ${choiceField('Mercato', 'market', listOf('markets'), isMulti || isSis ? defaultOf('markets') : b.market ?? '', 'Scrivi il mercato', 'single')}
+      <label class="field single">Selezione<input name="selection" value="${isMulti || isSis ? '' : v('selection')}" placeholder="1"></label>
+      <label class="field" id="colF">A colonna (${esc(d.settings.currency)})<input name="colonna" inputmode="decimal" value="${b.sistema?.colonna ? String(b.sistema.colonna).replace('.', ',') : ''}" placeholder="0,05"></label>
+      <label class="field" id="oddsF">Quota<input name="odds" inputmode="decimal" value="${dv('odds')}" required placeholder="1,85"></label>
       <label class="field">Puntata (${esc(d.settings.currency)})<input name="stake" inputmode="decimal" value="${dv('stake')}" required placeholder="0,00"></label>
     </div>
     <div class="suggest" id="suggest"></div>
     <div id="evLine" class="hint"></div>
     <div class="form-grid">
-      <label class="field">Strategia
+      <label class="field" id="stratF">Strategia
         <select name="strategy">
           ${[['flat', 'Flat (% fissa)'], ['kelly', 'Kelly'], ['units', 'Unità a fiducia'], ['target', 'Profitto fisso'], ['masaniello', 'Masaniello'], ['cycle', 'Ciclo progressivo'], ['piano', 'Piano del giorno'], ['live', 'Segnale live'], ['manual', 'Manuale']]
             .map(([k, l]) => `<option value="${k}" ${b.strategy === k ? 'selected' : ''}>${l}</option>`).join('')}
@@ -850,7 +906,7 @@ function openBet(id, preset = {}) {
       ${choiceField('Bookmaker', 'bookmaker', listOf('bookmakers'), b.bookmaker ?? '', 'Scrivi il bookmaker')}
       <label class="field">Esito
         <select name="status">${Object.entries(C.STATUSES).map(([k, l]) => `<option value="${k}" ${b.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="field" id="payoutF"><span id="payoutLbl">Vincita incassata</span><input name="payout" inputmode="decimal" value="${dv('payout')}"></label>
+      <label class="field" id="payoutF"><span id="payoutLbl">Vincita incassata</span><input name="payout" inputmode="decimal" value="${payoutAuto ? '' : dv('payout')}"></label>
       <label class="field" id="settledF">Data esito<input type="date" name="settledDate" value="${v('settledDate')}"></label>
     </div>
     <div id="retLine" class="hint"></div>
@@ -880,6 +936,18 @@ function openBet(id, preset = {}) {
       toast('Scommessa eliminata', () => store.restore('bets', copy));
       return;
     }
+    const sistema = fd.isSis ? readSistema(dlgForm) : null;
+    if (sistema) {
+      if (sistema.partite.length < 2) { alert('Un sistema ha bisogno di almeno 2 partite'); return false; }
+      const no = sistema.partite.find((p) => !p.event || !p.esiti.length || p.esiti.some((e) => !e.selection || !(e.odds > 1)));
+      if (no) { alert(`${no.event || 'Una partita senza nome'}: servono nome, almeno un pronostico e una quota maggiore di 1 per ognuno`); return false; }
+      if (!(sistema.colonna > 0)) { alert('Scrivi quanto giochi su ogni colonna'); return false; }
+      fd.stake = String(SIS.spesa(sistema)); // al centesimo
+      if (!(num(fd.stake) > 0)) { alert('La spesa totale è zero: alza la puntata a colonna'); return false; }
+      fd.odds = String(SIS.incassoMassimo(sistema) / num(fd.stake)); // incasso massimo per ogni euro speso
+      fd.strategy = 'manual';
+      fd.prob = '';
+    }
     // i campi scritti dalla VM sulle selezioni (quota di chiusura, risultato) restano dopo una modifica
     const legs = (fd.isMulti ? readLegs(dlgForm) : []).map((l) => {
       const old = (existing?.legs || []).find((o) => o.event === l.event && o.selection === l.selection);
@@ -887,16 +955,16 @@ function openBet(id, preset = {}) {
     });
     if (fd.isMulti && (legs.length < 2 || legs.some((l) => !(l.odds > 1)))) { alert('Una multipla ha bisogno di almeno 2 selezioni, ognuna con quota > 1'); return false; }
     const odds = num(fd.odds), stake = num(fd.stake);
-    if (!(odds > 1)) { alert('Inserisci una quota valida (> 1)'); return false; }
+    if (!sistema && !(odds > 1)) { alert('Inserisci una quota valida (> 1)'); return false; }
     if (!(stake > 0)) { alert('Inserisci una puntata valida'); return false; }
     if (fd.strategy === 'masaniello' && !fd.masanielloId) { alert('Seleziona il Masaniello a cui collegare la scommessa'); return false; }
     if (fd.strategy === 'cycle' && !fd.cycleId) { alert('Seleziona il ciclo a cui collegare la scommessa'); return false; }
     const item = {
       ...(existing || {}),
       date: fd.date || today(), sport: choiceValue(fd, 'sport'), competition: fd.competition.trim(),
-      event: fd.event.trim() || (legs.length ? legs.map((l) => l.event || l.selection).filter(Boolean).join(' + ') : ''),
-      market: legs.length ? 'Multipla' : choiceValue(fd, 'market'), selection: legs.length ? `${legs.length} selezioni` : fd.selection.trim(), bookmaker: choiceValue(fd, 'bookmaker'),
-      odds: legs.length ? C.round2(C.legsOdds(legs)) : odds, stake: C.round2(stake), prob: num(fd.prob) || '', closingOdds: existing?.closingOdds ?? '',
+      event: fd.event.trim() || (legs.length ? legs.map((l) => l.event || l.selection).filter(Boolean).join(' + ') : sistema ? `Sistema (${sistema.partite.length} partite)` : ''),
+      market: sistema ? 'Sistema' : legs.length ? 'Multipla' : choiceValue(fd, 'market'), selection: sistema ? SIS.descrizione(sistema) : legs.length ? `${legs.length} selezioni` : fd.selection.trim(), bookmaker: choiceValue(fd, 'bookmaker'),
+      odds: sistema ? C.round2(odds) : legs.length ? C.round2(C.legsOdds(legs)) : odds, stake: C.round2(stake), prob: num(fd.prob) || '', closingOdds: sistema ? '' : existing?.closingOdds ?? '',
       strategy: fd.strategy, masanielloId: fd.strategy === 'masaniello' ? fd.masanielloId : '',
       cycleId: fd.strategy === 'cycle' ? fd.cycleId : '', confidence: fd.strategy === 'units' ? +fd.confidence || 1 : '',
       status: fd.status,
@@ -904,16 +972,19 @@ function openBet(id, preset = {}) {
         : (fd.status === 'won' || fd.status === 'half_won') && String(fd.payout || '').trim() !== '' && num(fd.payout) >= 0 ? C.round2(num(fd.payout)) : '',
       settledDate: fd.status === 'pending' ? '' : fd.settledDate || today(),
       tags: fd.tags.trim(), notes: fd.notes.trim(),
-      freebet: !!fd.freebet, legs, source: b.source || '', ref: b.ref || '',
+      freebet: !!fd.freebet, legs, sistema, source: b.source || '', ref: b.ref || '',
     };
+    // l'incasso delle colonne si salva: lo leggono anche le versioni dell'app che non conoscono i sistemi
+    if (sistema && item.status === 'won' && item.payout === '') item.payout = C.round2(C.standardPayout(item));
     if (action === 'dup') {
       delete item.id; delete item.createdAt;
       Object.assign(item, { status: 'pending', settledDate: '', payout: '', closingOdds: '', date: today(), freebet: false,
-        legs: item.legs.map((l) => ({ ...l, status: 'pending' })) });
+        legs: item.legs.map((l) => ({ ...l, status: 'pending' })),
+        sistema: sistema && { ...sistema, partite: sistema.partite.map((p) => ({ ...p, score: '', esiti: p.esiti.map((e) => ({ ...e, status: 'pending' })) })) } });
     }
     store.upsert('bets', item);
     // Il Masaniello si sceglie dalla sua scheda: non diventa la strategia predefinita.
-    const lastStrategy = ['masaniello', 'cycle', 'piano', 'live'].includes(item.strategy) ? d.settings.lastStrategy : item.strategy;
+    const lastStrategy = sistema || ['masaniello', 'cycle', 'piano', 'live'].includes(item.strategy) ? d.settings.lastStrategy : item.strategy;
     if (d.settings.lastStrategy !== lastStrategy || d.settings.lastBookmaker !== item.bookmaker) {
       store.updateSettings({ lastStrategy, lastBookmaker: item.bookmaker });
     }
@@ -923,7 +994,16 @@ function openBet(id, preset = {}) {
   const f = dlgForm;
   const hadProb = !!b.prob;
   let prevPayKind = null;
-  const update = () => {
+  const update = (ev) => {
+    // Multipla e Sistema si escludono
+    if (ev?.target?.name === 'isMulti' && f.isMulti.checked) f.isSis.checked = false;
+    if (ev?.target?.name === 'isSis' && f.isSis.checked) f.isMulti.checked = false;
+    const sis = f.isSis.checked ? readSistema(f) : null;
+    if (sis) {
+      const tot = SIS.spesa(sis);
+      f.stake.value = tot > 0 ? tot.toFixed(2).replace('.', ',') : '';
+      if (f.status.value !== 'cashout') f.status.value = SIS.stato(sis);
+    }
     const fd = Object.fromEntries(new FormData(f));
     for (const sel of $$('select[data-choice]', f)) {
       const other = f[`${sel.dataset.choice}Other`];
@@ -931,12 +1011,16 @@ function openBet(id, preset = {}) {
       if (show && other.hidden) setTimeout(() => other.focus(), 0);
       other.hidden = !show;
     }
-    $('#probF').style.display = fd.strategy === 'kelly' || hadProb || num(fd.prob) > 0 ? '' : 'none';
+    $('#probF').style.display = sis ? 'none' : fd.strategy === 'kelly' || hadProb || num(fd.prob) > 0 ? '' : 'none';
     const multi = !!fd.isMulti;
     $('#legsBox').hidden = !multi;
-    for (const el of $$('.single', f)) el.style.display = multi ? 'none' : '';
+    $('#sisBox').hidden = !sis;
+    $('#colF').style.display = sis ? '' : 'none';
+    for (const el of [$('#oddsF'), $('#stratF')]) el.style.display = sis ? 'none' : '';
+    f.stake.readOnly = !!sis;
+    for (const el of $$('.single', f)) el.style.display = multi || sis ? 'none' : '';
     f.odds.readOnly = multi;
-    f.event.placeholder = multi ? 'Nome della multipla (opz.)' : 'Inter – Milan';
+    f.event.placeholder = sis ? 'Nome del sistema (opz.)' : multi ? 'Nome della multipla (opz.)' : 'Inter – Milan';
     if (multi) {
       const legs = readLegs(f);
       if (legs.length) {
@@ -945,22 +1029,22 @@ function openBet(id, preset = {}) {
         if (fd.status !== 'cashout') f.status.value = C.legsStatus(legs);
       }
     }
-    $('#mSel').style.display = fd.strategy === 'masaniello' ? '' : 'none';
-    $('#cSel').style.display = fd.strategy === 'cycle' ? '' : 'none';
-    $('#confF').style.display = fd.strategy === 'units' ? '' : 'none';
+    $('#mSel').style.display = !sis && fd.strategy === 'masaniello' ? '' : 'none';
+    $('#cSel').style.display = !sis && fd.strategy === 'cycle' ? '' : 'none';
+    $('#confF').style.display = !sis && fd.strategy === 'units' ? '' : 'none';
     // Vincita incassata: per vinte/mezze vinte è facoltativa (vuota = puntata × quota), per il cashout obbligatoria.
     const payKind = fd.status === 'cashout' ? 'cashout' : fd.status === 'won' || fd.status === 'half_won' ? 'win' : '';
     if (prevPayKind !== null && payKind !== prevPayKind) f.payout.value = '';
     prevPayKind = payKind;
     $('#payoutF').style.display = payKind ? '' : 'none';
     $('#payoutLbl').textContent = payKind === 'cashout' ? 'Incasso cashout' : 'Vincita incassata (con bonus)';
-    const stdPay = C.standardPayout({ status: fd.status, stake: num(fd.stake), odds: num(fd.odds), freebet: !!fd.freebet });
+    const stdPay = C.standardPayout({ status: fd.status, stake: num(fd.stake), odds: num(fd.odds), freebet: !!fd.freebet, sistema: sis });
     f.payout.placeholder = payKind === 'win' && stdPay > 0 ? fmt(stdPay) : '';
     $('#settledF').style.display = fd.status === 'pending' ? 'none' : '';
     const sg = suggestStake(fd, existing?.id);
     lastSuggest = sg.amount;
     const box = $('#suggest');
-    if (fd.strategy === 'manual' || fd.strategy === 'piano' || !sg.text) box.style.display = 'none';
+    if (sis || fd.strategy === 'manual' || fd.strategy === 'piano' || !sg.text) box.style.display = 'none';
     else {
       box.style.display = '';
       const html = `<span>${esc(sg.text)}${sg.amount != null ? `: <strong>${money(sg.amount)}</strong>` : ''}</span>
@@ -969,10 +1053,10 @@ function openBet(id, preset = {}) {
       if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
     }
     const odds = num(fd.odds), p = num(fd.prob) / 100, stake = num(fd.stake);
-    $('#evLine').textContent = odds > 1
+    $('#evLine').textContent = !sis && odds > 1
       ? `Prob. implicita ${pct(1 / odds)}${p > 0 ? ` · EV ${pct(p * odds - 1)} ${p * odds > 1 ? '✓ value bet' : '✗ senza valore'}` : ''}`
       : '';
-    let ret = odds > 1 && stake > 0
+    let ret = sis ? sisRiepilogo(sis, fd) : odds > 1 && stake > 0
       ? (fd.freebet ? `Freebet: se vince incassi ${money(stake * (odds - 1))}, se perde non perdi nulla` : `Vincita potenziale ${money(stake * odds)} (netto ${signed(stake * (odds - 1))})`)
       : '';
     const book = choiceValue(fd, 'bookmaker');
@@ -989,6 +1073,16 @@ function openBet(id, preset = {}) {
     $('#retLine').textContent = ret;
     $('#detSum').textContent = [fmtDate(fd.date), choiceValue(fd, 'sport'), fd.competition.trim()].filter(Boolean).join(' · ');
   };
+  // Cosa succede con gli esiti segnati finora.
+  function sisRiepilogo(s, fd) {
+    if (!SIS.colonne(s)) return '';
+    const st = fd.status, stimate = s.partite.some((p) => p.esiti.some((e) => e.stimata));
+    return [SIS.descrizione(s),
+      st === 'pending' ? `incasso massimo ${money(SIS.incassoMassimo(s, !!fd.freebet))}`
+        : st === 'won' ? `${vinteTesto(s)}, incasso ${money(SIS.incasso(s, !!fd.freebet))}`
+          : st === 'lost' ? 'in una partita sono persi tutti i pronostici: nessuna colonna vinta' : '',
+      stimate ? 'alcune quote sono stimate (bordo giallo): scrivi quelle vere' : ''].filter(Boolean).join(' · ');
+  }
   let lastSuggest = null;
   $('#suggest').addEventListener('click', (e) => {
     if (!e.target.closest('[data-use-suggest]') || !(lastSuggest > 0)) return;
@@ -997,13 +1091,39 @@ function openBet(id, preset = {}) {
   });
   f.addEventListener('input', update, dlgOn());
   f.addEventListener('change', update, dlgOn());
+  // Il risultato scritto segna gli esiti; prima di update(), che rilegge il modulo.
+  const segna = (p, esiti) => $$('.sis-es [data-sis="status"]', p).forEach((s, i) => { s.value = esiti[i].status; });
+  const leggiPartita = (p) => ({
+    event: p.querySelector('[data-sis="event"]').value,
+    esiti: $$('.sis-es', p).map((e) => ({ market: e.dataset.market, selection: e.querySelector('[data-sis="selection"]').value, status: e.querySelector('[data-sis="status"]').value })),
+  });
+  $('#sisBox').addEventListener('input', (e) => {
+    const p = e.target.closest('.sis-p');
+    if (e.target.dataset.sis === 'odds') { delete e.target.closest('.sis-es').dataset.stimata; e.target.removeAttribute('title'); }
+    if (e.target.dataset.sis === 'selection') { // pronostico riscritto: il mercato di prima non vale piu'
+      const r = e.target.closest('.sis-es');
+      r.dataset.market = '';
+      r.querySelector('small')?.remove();
+    }
+    if (e.target.dataset.sis === 'score') segna(p, SIS.daRisultato(leggiPartita(p), e.target.value));
+  });
+  $('#sisBox').addEventListener('click', (e) => {
+    const p = e.target.closest('.sis-p'), t = (s) => e.target.closest(s);
+    if (t('[data-sis-partita]')) $('.sis', f).insertAdjacentHTML('beforeend', sisPartita());
+    else if (t('[data-sis-add]')) p.querySelector('.sis-e').insertAdjacentHTML('beforeend', sisEsito());
+    else if (t('[data-sis-del]')) t('.sis-es').remove();
+    else if (t('[data-sis-togli]')) p.remove();
+    else if (t('[data-sis-void]')) { p.querySelector('[data-sis="score"]').value = ''; segna(p, leggiPartita(p).esiti.map(() => ({ status: 'void' }))); }
+    else return;
+    update();
+  });
   $('#legsBox').addEventListener('click', (e) => {
     if (e.target.closest('[data-leg-add]')) { $('.legs', f).insertAdjacentHTML('beforeend', legRow()); update(); }
     const del = e.target.closest('[data-leg-del]');
     if (del) { del.closest('.leg').remove(); update(); }
   });
   update();
-  if (!existing) setTimeout(() => (b.event ? f.odds : f.event).focus(), 50);
+  if (!existing && !isSis) setTimeout(() => (b.event ? f.odds : f.event).focus(), 50);
 }
 
 // Registrazione diretta (Piano del giorno → "Registra tutte"): stessi campi del modulo, quota e puntata dal piano.
@@ -1046,7 +1166,7 @@ function openPaste(initial = '') {
     if (!found.length) { out.innerHTML = '<div class="hint">Non ho riconosciuto partita o quota in questo testo.</div>'; return; }
     out.innerHTML = `<div class="hint">${found.length === 1 ? 'Trovato un segnale' : `Trovati ${found.length} segnali: scegli quale registrare`}</div>` +
       found.map((p, i) => `<div class="suggest"><span><strong>${esc(p.event || 'Partita non riconosciuta')}</strong><br>
-        <span class="hint">${esc([SG.SOURCES[p.source], p.legs ? `Multipla ×${p.legs.length}: ${p.legs.map((l) => l.selection).join(' + ')}` : '', p.competition, [p.market, p.selection].filter(Boolean).join(': '), p.prob ? `prob. ${String(p.prob).replace('.', ',')}%` : '', p.odds ? `@${fmtOdds(p.odds)}` : '', p.date ? fmtDate(p.date) : ''].filter(Boolean).join(' · '))}</span></span>
+        <span class="hint">${esc([SG.SOURCES[p.source], p.sistema ? `Sistema: ${SIS.descrizione(p.sistema)}` : '', p.legs ? `Multipla ×${p.legs.length}: ${p.legs.map((l) => l.selection).join(' + ')}` : '', p.competition, [p.market, p.selection].filter(Boolean).join(': '), p.prob ? `prob. ${String(p.prob).replace('.', ',')}%` : '', p.odds ? `@${fmtOdds(p.odds)}` : '', p.date ? fmtDate(p.date) : ''].filter(Boolean).join(' · '))}</span></span>
         <button type="button" class="btn small primary" data-use-signal="${i}">Registra</button></div>`).join('');
   };
   $('#pasteText').addEventListener('input', parse, dlgOn());
@@ -1578,7 +1698,7 @@ function renderStats() {
     bookmaker: ['Bookmaker', (b) => b.bookmaker],
     strategy: ['Strategia', (b) => ({ flat: 'Flat', kelly: 'Kelly', units: 'Unità a fiducia', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo progressivo', piano: 'Piano del giorno', live: 'Segnale live', manual: 'Manuale' }[b.strategy])],
     source: ['Fonte', (b) => SG.SOURCES[b.source] || b.source || 'Manuale'],
-    odds: ['Fascia di quota', (b) => C.oddsBucket(b.odds)],
+    odds: ['Fascia di quota', (b) => (b.sistema ? 'Sistemi' : C.oddsBucket(b.odds))],
     tag: ['Tag', null],
     weekday: ['Giorno', (b) => new Date(b.date + 'T12:00').toLocaleDateString('it-IT', { weekday: 'long' })],
   };
@@ -1588,7 +1708,7 @@ function renderStats() {
     for (const b of bets) for (const t of String(b.tags || '').split(',').map((x) => x.trim()).filter(Boolean)) expanded.push({ ...b, _tag: t });
     rows = C.groupBy(expanded, (b) => b._tag);
   } else rows = C.groupBy(bets, groups[ui.statGroup][1]);
-  const legs = bets.filter((b) => b.legs && b.legs.length).flatMap((b) => b.legs).filter((l) => l.status === 'won' || l.status === 'lost');
+  const legs = bets.flatMap((b) => (b.sistema ? b.sistema.partite.flatMap((p) => p.esiti) : b.legs || [])).filter((l) => l.status === 'won' || l.status === 'lost');
   const legGroups = [...legs.reduce((m, l) => {
     const k = l.market || '—';
     const g = m.get(k) || { key: k, n: 0, won: 0, odds: 0 };
@@ -1618,10 +1738,10 @@ function renderStats() {
         winBonusN ? `bonus sulle vincite <strong class="pos">${signed(winBonus)}</strong> (${winBonusN} ${winBonusN === 1 ? 'scommessa' : 'scommesse'})` : '',
         s.freebetN ? `freebet giocate <strong>${s.freebetN}</strong> con profitto <strong class="${cls(s.freebetProfit)}">${signed(s.freebetProfit)}</strong>` : '',
       ].filter(Boolean).join(' · ')}. I bonus sulle vincite sono già compresi nel profitto e nello yield; le freebet sono escluse dallo yield.</p></div>` : ''}
-      ${legGroups.length ? `<div class="card"><h3>Selezioni delle multiple</h3>
+      ${legGroups.length ? `<div class="card"><h3>Selezioni di multiple e sistemi</h3>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Tabella scorrevole"><table><tr><th>Mercato</th><th>Selezioni</th><th>Vinte</th><th>% vinte</th><th>Quota media</th><th>% implicita</th></tr>
         ${legGroups.map((g) => `<tr><td>${esc(g.key)}</td><td>${g.n}</td><td>${g.won}</td><td class="${cls(g.won / g.n - g.n / g.odds)}">${pct(g.won / g.n, 0)}</td><td>${fmtOdds(g.odds / g.n)}</td><td>${pct(g.n / g.odds, 0)}</td></tr>`).join('')}
-        </table></div><div class="hint">Confronta la % di selezioni vinte con quella implicita nelle quote: se è più bassa, quel mercato ti fa perdere valore nelle multiple.</div></div>` : ''}
+        </table></div><div class="hint">Confronta la % di selezioni vinte con quella implicita nelle quote: se è più bassa, quel mercato ti fa perdere valore nelle multiple e nei sistemi.</div></div>` : ''}
       ${withProb.length ? `<div class="card"><h3>Le tue stime funzionano?</h3>
         <p class="hint" style="margin:0">Sulle ${withProb.length} scommesse con probabilità stimata, il profitto atteso era <strong>${signed(s.ev)}</strong>, quello reale <strong class="${cls(actualProb)}">${signed(actualProb)}</strong>.
         Con pochi campioni la varianza domina: valuta il dato dopo almeno 200–300 scommesse. Il CLV positivo è l'indicatore più rapido di un vantaggio reale.</p></div>` : ''}
