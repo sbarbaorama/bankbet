@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as SIS from '../js/sistema.js';
+import * as C from '../js/calc.js';
+import { fromParams } from '../js/signals.js';
+
+const e = (selection, odds, status = 'pending', market = '') => ({ market, selection, odds, status });
+const p = (event, ...esiti) => ({ event, score: '', esiti });
+const vicino = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} diverso da ${b}`);
+const M4 = '2-2/2-3/3-2/3-3';
+
+test('colonne, spesa e fisse', () => {
+  const s = { colonna: 0.05, partite: [p('A - B', e('1', 2), e('X', 3), e('Goal', 1.8)), p('C - D', e('1', 2), e('2', 3)), p('E - F', e('1X', 1.3))] };
+  assert.equal(SIS.colonne(s), 6);
+  assert.equal(SIS.spesa(s), 0.3);
+  assert.equal(SIS.descrizione(s), '3 partite · 6 colonne · 1 fissa');
+});
+
+test('esce: mercati riconosciuti, corner e nomi sconosciuti', () => {
+  const x = (selection, i, j, market = '', c = null) => SIS.esce({ selection, market }, 'Inter - Milan', i, j, c);
+  assert.equal(x('Over 2.5', 2, 1), true); assert.equal(x('Under 2,5', 2, 1), false);
+  assert.equal(x('1X', 1, 1), true); assert.equal(x('Milan', 0, 1), true); assert.equal(x('Inter', 0, 1, '1X2'), false);
+  assert.equal(x('No Goal', 2, 0), true); assert.equal(x('Goal', 2, 0, 'Goal/No goal'), false);
+  assert.equal(x(M4, 3, 2, 'Multi esiti 4'), true); assert.equal(x('4-4/Altro', 5, 0), true); assert.equal(x('2-1', 1, 2), false);
+  assert.equal(x('Multigol 2-4', 3, 1), true); assert.equal(x('1-3', 1, 1, 'Multigol'), true); assert.equal(x('1-3', 1, 1), false);
+  assert.equal(x('Over 9.5 corner', 5, 5), null); assert.equal(x('Over 9.5 corner', 0, 0, 'Corner', 11), true);
+  assert.equal(x('Over 1.5', 3, 0, 'Primo tempo'), null); assert.equal(x('Segna Lautaro', 1, 0), null); assert.equal(x('constructor', 1, 0), null);
+});
+
+test('il risultato segna gli esiti e lascia stare i corner', () => {
+  const r = SIS.daRisultato(p('A - B', e('Over 2.5', 1.8), e(M4, 6), e('Over 9.5 corner', 1.9)), '2-2');
+  assert.deepEqual(r.map((x) => x.status), ['won', 'won', 'pending']);
+  assert.deepEqual(SIS.daRisultato(p('A - B', e('1', 2)), '2-').map((x) => x.status), ['pending']);
+  assert.deepEqual(SIS.daRisultato(p('A - B', e('1', 2, 'won'), e('Over 9.5 corner', 2, 'won')), '').map((x) => x.status), ['pending', 'won']);
+});
+
+test('incasso: somma delle quote uscite per partita, uguale al conto colonna per colonna', () => {
+  const s = { colonna: 0.5, partite: [p('A - B', e('Goal', 1.8, 'won'), e(M4, 6, 'won'), e('No Goal', 2, 'lost')), p('C - D', e('1', 2, 'won'), e('X', 3, 'lost'))] };
+  assert.equal(SIS.stato(s), 'won');
+  assert.equal(SIS.colonneVinte(s), 2);
+  vicino(SIS.incasso(s), 0.5 * 1.8 * 2 + 0.5 * 6 * 2);
+  vicino(SIS.incasso(s, true), 0.5 * (1.8 * 2 - 1) + 0.5 * (6 * 2 - 1));
+});
+
+test('partita annullata: tutte le sue colonne valgono quota 1; tutto annullato e\' un rimborso', () => {
+  const s = { colonna: 1, partite: [p('A - B', e('1', 2, 'void'), e('X', 3, 'void')), p('C - D', e('1', 2, 'won'), e('X', 3, 'lost'))] };
+  assert.equal(SIS.incasso(s), 4); // due colonne da 1 euro a quota 2
+  const v = { colonna: 1, partite: [p('A - B', e('1', 2, 'void'), e('X', 3, 'void')), p('C - D', e('1', 2, 'void'))] };
+  assert.equal(SIS.stato(v), 'void');
+  assert.equal(SIS.incasso(v), SIS.spesa(v));
+});
+
+test('stato: perso appena una partita non ha piu\' pronostici, anche con altre da giocare', () => {
+  const aperta = p('C - D', e('1', 2));
+  assert.equal(SIS.stato({ colonna: 1, partite: [p('A - B', e('1', 2, 'lost'), e('X', 3, 'lost')), aperta] }), 'lost');
+  assert.equal(SIS.stato({ colonna: 1, partite: [p('A - B', e('1', 2, 'won'), e('X', 3, 'lost')), aperta] }), 'pending');
+});
+
+test('incasso massimo: i pronostici che si escludono non si sommano, e scende con gli esiti', () => {
+  const s = { colonna: 1, partite: [p('A - B', e('Goal', 1.8), e(M4, 6), e('No Goal', 2)), p('C - D', e('1', 2), e('X', 3))] };
+  vicino(SIS.incassoMassimo(s), 7.8 * 3);
+  vicino(SIS.incassoMassimo(s, true), 7.8 * 3 - 2);
+  s.partite[1].esiti[0].status = 'won'; s.partite[1].esiti[1].status = 'lost';
+  vicino(SIS.incassoMassimo(s), 7.8 * 2);
+  vicino(SIS.incassoMassimo({ colonna: 1, partite: [p('A - B', e('Over 9.5 corner', 2), e('Under 9.5 corner', 1.8))] }), 2);
+});
+
+test('betProfit: colonne vinte meno la spesa, vincita scritta a mano, bonus e statistiche', () => {
+  const sistema = { colonna: 1, partite: [p('A - B', e('1', 1.5, 'won'), e('X', 3, 'lost')), p('C - D', e('1', 1.2, 'won'), e('X', 3, 'lost'))] };
+  const b = { status: 'won', stake: 4, odds: 9, sistema, payout: '' };
+  vicino(C.betProfit(b), 1.8 - 4); // vinta, ma in perdita
+  vicino(C.betProfit({ ...b, payout: 1.8 }), 1.8 - 4);
+  vicino(C.betBonus({ ...b, payout: 2 }), 0.2);
+  vicino(C.betProfit({ ...b, freebet: true }), 0.8);
+  assert.equal(C.betProfit({ ...b, status: 'lost' }), -4);
+  const r = C.summarize([b, { status: 'won', stake: 1, odds: 2 }]);
+  assert.equal(r.avgOdds, 2);
+  vicino(r.profit, -2.2 + 1);
+});
+
+test('link: il sistema arriva con partite, pronostici, quote stimate e puntata a colonna', () => {
+  const sis = [{ e: 'A - B', q: '2026-12-27 15:00', p: [{ m: 'Over/Under', s: 'Over 2.5', o: 1.8 }, { m: 'Multi esiti 4', s: M4, o: 6, x: 1 }] }, { e: 'C - D', p: [{ m: '1X2', s: '1', o: 0 }] }];
+  const x = fromParams(new URLSearchParams({ src: 'pronos', col: '0.05', sis: JSON.stringify(sis) }));
+  assert.equal(x.sistema.colonna, 0.05);
+  assert.equal(x.sistema.partite.length, 2);
+  assert.deepEqual(x.sistema.partite[0].esiti[1], { market: 'Multi esiti 4', selection: M4, odds: 6, stimata: true, status: 'pending' });
+  assert.equal(x.sistema.partite[1].esiti[0].odds, '');
+  assert.equal(fromParams(new URLSearchParams({ sis: '[{"e":"A - B","p":[]}]' })).sistema, undefined);
+  assert.equal(fromParams(new URLSearchParams({ sis: 'boh' })).sistema, undefined);
+});

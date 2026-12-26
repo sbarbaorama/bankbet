@@ -1,5 +1,7 @@
 // Calcoli puri: profitto, Kelly, Masaniello, statistiche, quote.
 
+import * as SIS from './sistema.js';
+
 export const STATUSES = {
   pending: 'In corso',
   won: 'Vinta',
@@ -17,6 +19,7 @@ export function round2(x) {
 // Incasso "da quota" di una scommessa vinta o mezza vinta (senza bonus).
 // Per una freebet l'incasso è solo la vincita netta: la puntata non torna.
 export function standardPayout(b) {
+  if (b.sistema) return b.status === 'won' ? SIS.incasso(b.sistema, b.freebet) : 0; // le colonne vinte, non puntata x quota
   const s = +b.stake || 0;
   const o = +b.odds || 0;
   if (b.status === 'won') return b.freebet ? s * (o - 1) : s * o;
@@ -41,6 +44,7 @@ export function betProfit(b) {
   const s = +b.stake || 0;
   const o = +b.odds || 0;
   if (hasCustomPayout(b)) return b.freebet ? +b.payout : +b.payout - s;
+  if (b.sistema && b.status === 'won') return b.freebet ? standardPayout(b) : standardPayout(b) - s;
   if (b.freebet) {
     switch (b.status) {
       case 'won': return s * (o - 1);
@@ -192,11 +196,11 @@ export function surebet(oddsList, total) {
 export function summarize(bets) {
   const settled = bets.filter(isSettled);
   const counted = settled.filter((b) => b.status !== 'void');
-  let staked = 0, profit = 0, wins = 0, oddsSum = 0, clvSum = 0, clvN = 0, evSum = 0, evN = 0;
+  let staked = 0, profit = 0, wins = 0, oddsSum = 0, oddsN = 0, clvSum = 0, clvN = 0, evSum = 0, evN = 0;
   for (const b of settled) {
     const p = betProfit(b);
     profit += p;
-    if (b.status !== 'void') { staked += realStake(b); oddsSum += +b.odds; }
+    if (b.status !== 'void') { staked += realStake(b); if (!b.sistema) { oddsSum += +b.odds; oddsN++; } }
     if (p > 0) wins++;
     if (+b.closingOdds > 1) { clvSum += +b.odds / +b.closingOdds - 1; clvN++; }
     const e = +b.prob > 0 ? betExpected(b) : null;
@@ -213,7 +217,7 @@ export function summarize(bets) {
     profit,
     yield: staked ? (profit - fbProfit) / staked : 0, // le freebet sono escluse dallo yield
     winRate: counted.length ? wins / counted.length : 0,
-    avgOdds: counted.length ? oddsSum / counted.length : 0,
+    avgOdds: oddsN ? oddsSum / oddsN : 0, // i sistemi non hanno una quota sola
     avgStake: counted.filter((b) => !b.freebet).length ? staked / counted.filter((b) => !b.freebet).length : 0,
     freebetProfit: fbProfit,
     freebetN: settled.filter((b) => b.freebet).length,

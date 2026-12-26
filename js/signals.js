@@ -3,6 +3,7 @@
 // Formato del link (tutti i parametri sono facoltativi):
 //   https://sbarbaorama.github.io/bankbet/#new?src=totalcorner&ev=Inter%20-%20Milan&comp=Serie%20A
 //     &sport=Calcio&mkt=Prossimo%20gol&sel=Inter&odds=1.85&prob=62.5&date=2026-10-19&tags=live&note=...&book=Snai
+//     Sistema: sis=[{"e":evento,"q":inizio,"p":[{"m":mercato,"s":scelta,"o":quota,"x":1 se la quota e' stimata}]}] e col=euro a colonna
 //     &ref=tc:12345   riferimento della partita (bw:, tc:, bb:, vb:; nelle multiple anche per selezione): serve alla VM per chiudere da sola la scommessa
 
 const clip = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -12,7 +13,7 @@ const numOrEmpty = (s) => {
 };
 const isoDate = (s) => (/^\d{4}-\d{2}-\d{2}/.test(String(s || '')) ? String(s).slice(0, 10) : '');
 
-export const SOURCES = { totalcorner: 'TotalCorner', betwin: 'Betwin', basketbet: 'BasketBet', volleybet: 'VolleyBet', mista: 'Bolletta mista', incolla: 'Testo incollato' };
+export const SOURCES = { totalcorner: 'TotalCorner', betwin: 'Betwin', basketbet: 'BasketBet', volleybet: 'VolleyBet', mista: 'Bolletta mista', incolla: 'Testo incollato', pronos: 'Pronos' };
 
 export function fromParams(params) {
   const g = (k) => params.get(k);
@@ -47,6 +48,19 @@ export function fromParams(params) {
         preset.legs = legs;
         if (!preset.odds && legs.every((l) => l.odds)) preset.odds = Math.round(legs.reduce((a, l) => a * l.odds, 1) * 100) / 100;
       }
+    }
+  } catch { /* parametro non valido: ignorato */ }
+  // Sistema: sis=[{"e":evento,"q":inizio,"p":[{"m":mercato,"s":scelta,"o":quota,"x":1}, ...]}, ...], col = euro a colonna
+  try {
+    const raw = JSON.parse(g('sis') || 'null');
+    if (Array.isArray(raw)) {
+      const partite = raw.slice(0, 20).map((p) => ({
+        event: clip(p.e, 120), quando: clip(p.q, 16), score: '',
+        esiti: (Array.isArray(p.p) ? p.p : []).slice(0, 12).map((l) => ({
+          market: clip(l.m, 60), selection: clip(l.s, 120), odds: numOrEmpty(l.o) > 1 ? numOrEmpty(l.o) : '', stimata: !!l.x, status: 'pending',
+        })).filter((l) => l.selection),
+      })).filter((p) => p.event && p.esiti.length);
+      if (partite.length >= 2) preset.sistema = { colonna: numOrEmpty(g('col')), partite };
     }
   } catch { /* parametro non valido: ignorato */ }
   for (const k of Object.keys(preset)) if (preset[k] === '') delete preset[k];

@@ -862,3 +862,26 @@ body.on-signals .fab { display: none; }
 .lab-cap .bar i.live { background: var(--warn); }
 .lab-cap .bar i.live-free { background: color-mix(in srgb, var(--warn) 22%, transparent); }
 .lab-unit { display: grid; place-items: center; padding: 0 10px; border: 1px solid var(--border-2); border-left: 0; border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--surface-2); color: var(--text-2); font-size: var(--t-m); }
+
+/* Scommessa a sistema: modulo e schedina */
+.sis { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.sis-p { padding: 8px; border: 1px solid var(--border-2); border-radius: var(--radius); }
+.sis-h { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 6px; }
+.sis-h [data-sis="event"] { font-weight: 600; }
+.sis-es [data-sis="odds"] { font-family: var(--mono); }
+.sis-e { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.sis-es { display: grid; grid-template-columns: minmax(0, 1fr) 62px 100px 28px; gap: 2px 5px; align-items: center; }
+.sis-es small { grid-column: 1 / -1; font-size: var(--t-s); color: var(--muted); }
+.sis-es > * { min-width: 0; width: 100%; }
+.sis-es input, .sis-es select { padding-inline: 8px; }
+.sis-es > .btn { padding: 0; }
+.sis-es[data-stimata] [data-sis="odds"] { border-color: var(--warn); }
+.sis-a { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+input[readonly] { color: var(--muted); }
+.sis-list { list-style: none; margin: 0; padding: 0 14px 10px; display: flex; flex-direction: column; gap: 6px; font-size: var(--t-s); }
+.sis-list li { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; }
+.sis-list .es { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--text-2); }
+.sis-list .nome { color: var(--text); }
+.sis-list i { font-style: normal; font-family: var(--mono); color: var(--muted); }
+.sis-list .won { color: var(--pos); }
+.sis-list .lost { color: var(--muted); text-decoration: line-through; }

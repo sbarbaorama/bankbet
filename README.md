@@ -6,6 +6,7 @@ Web app (PWA) per registrare scommesse e gestire il bankroll. Funziona su PC e s
 
 - **Registro scommesse (schedine)**: modulo con in alto evento, mercato, quota e puntata (data, sport, competizione, tag e note in *Dettagli*); menù a tendina per sport, mercato e bookmaker modificabili in Impostazioni. Elenco con le scommesse in corso in cima e quelle chiuse su una riga compatta, raggruppate per giorno con il profitto della giornata. Campi: evento, sport, competizione, mercato, selezione, bookmaker, quota, puntata, esito (vinta, persa, rimborsata, mezza vinta/persa, cashout), tag e note. Chiusura rapida dell'esito con un tocco o con uno swipe su telefono (destra = vinta, sinistra = persa), con **Annulla** subito dopo. Ricerca, filtri, duplicazione.
 - **Multiple**: ogni selezione con la sua quota ed esito; quota totale ed esito della multipla calcolati in automatico. In Statistiche, la % di selezioni vinte per mercato confrontata con quella implicita nelle quote.
+- **Sistemi** (doppie integrali): per ogni partita uno o più pronostici, una colonna per ogni combinazione, la stessa puntata su ogni colonna. Spesa e incasso massimo si calcolano da soli; scrivendo il risultato finale si segnano gli esiti (i corner a mano) e, a partite finite, l'incasso è la somma delle colonne vinte. Una partita annullata vale quota 1. Nelle statistiche i sistemi restano fuori dalla quota media e hanno una voce propria nella fascia di quota.
 - **Freebet e bonus**: la freebet perde zero e incassa solo la vincita netta; i bonus accreditati sono un movimento a parte. Lo yield considera solo le giocate con denaro reale.
 - **Bankroll e conti**: depositi, prelievi, bonus e trasferimenti tra conti; saldo e disponibile per ogni bookmaker, con avviso se la puntata supera il saldo del conto.
 - **Home**: bankroll con grafico interattivo (linea attesa EV, drawdown massimo), "fortuna vs EV", KPI, limiti e obiettivi, calendario del profitto giornaliero, schedine in corso, cicli attivi, promemoria per le giocate rimaste in corso da giorni.
@@ -44,6 +45,8 @@ https://sbarbaorama.github.io/bankbet/#new?src=totalcorner&ev=Inter%20-%20Milan&
 `ref` è il riferimento della partita (`bw:<id>` Betwin, `tc:<id>` TotalCorner, `bb:<id>` BasketBet): BankBet lo conserva nella scommessa e la VM (betting_max, `core/esiti.py`) lo usa per scrivere da sola esito e quota di chiusura.
 
 Per una multipla si aggiunge `legs`, un array JSON di selezioni `{"e": evento, "m": mercato, "s": scelta, "o": quota, "r": riferimento}` (almeno due): BankBet apre il modulo con *Multipla* attiva e la quota totale calcolata.
+
+Per un sistema si usano `sis`, un array JSON di partite `{"e": evento, "q": inizio, "p": [{"m": mercato, "s": scelta, "o": quota, "x": 1 se la quota è stimata}]}` (almeno due), e `col`, gli euro a colonna. Lo usa pronos_code dalla scheda «Sistema». La scommessa salvata tiene le partite in `sistema` e lascia vuoto `legs`, perché la VM leggerebbe le selezioni come una multipla: gli esiti dei sistemi si segnano nell'app.
 
 ## Dove stanno i dati
 
