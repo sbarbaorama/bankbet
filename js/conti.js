@@ -70,3 +70,23 @@ export function lineeProfitto(gruppi) {
     return { name: g.conto.name, points: [{ x: t(date[0]) - 864e5, y: 0 }, ...date.map((s) => ({ x: t(s), y: tot += perGiorno.get(s) || 0 }))] };
   });
 }
+
+// Conti con soldi propri: almeno un movimento registrato su quel bookmaker. Solo questi hanno un bankroll su cui
+// calcolare le puntate; per gli altri (scommesse senza un deposito sul conto) vale il totale.
+export function contiPropri(d) {
+  const con = new Set(d.transactions.flatMap((t) => (t.type === 'transfer' ? [t.from, t.to] : [t.bookmaker])).map(chiave));
+  return conti(d).filter((a) => con.has(chiave(a.name)) && !stesso(a.name, NO_ACCOUNT));
+}
+export const contoProprio = (d, nome) => contiPropri(d).find((a) => stesso(a.name, nome))?.name || '';
+
+// Impostazioni di un conto (piano, limiti) in settings.perConto[chiave].
+export const LIMITI = { dailyStopLoss: 'Stop-loss giornaliero', weeklyStopLoss: 'Stop-loss settimanale', dailyStopWin: 'Stop-win giornaliero', monthlyGoal: 'Obiettivo mensile' };
+// I limiti non si ereditano: quelli comuni valgono sulla somma dei conti, e restano attivi insieme a questi.
+export const limitiDi = (settings, nome) => (nome ? settings.perConto?.[chiave(nome)] || {} : settings);
+// Il piano invece parte da quello comune finché non lo si cambia sul conto.
+export const conPiano = (settings, nome) => ({ ...settings, piano: (nome && settings.perConto?.[chiave(nome)]?.piano) || settings.piano });
+export function salvaConto(settings, nome, patch) {
+  if (!nome) return patch;
+  const k = chiave(nome);
+  return { perConto: { ...settings.perConto, [k]: { ...settings.perConto?.[k], ...patch } } };
+}
