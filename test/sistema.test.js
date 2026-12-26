@@ -65,6 +65,17 @@ test('incasso massimo: i pronostici che si escludono non si sommano, e scende co
   vicino(SIS.incassoMassimo({ colonna: 1, partite: [p('A - B', e('Over 9.5 corner', 2), e('Under 9.5 corner', 1.8))] }), 2);
 });
 
+test('colonna migliore: il biglietto che paga di piu\' da solo, come la vincita massima di Sisal', () => {
+  // sistema vero del 27/12/2026: Sisal indica 10,06 euro
+  const s = { colonna: 0.05, partite: [
+    p('A - B', e('Multigol 3-5', 1.8), e('Under 2.5', 2.25)), p('C - D', e('Multigol 3-5', 1.75), e('1-0/2-0/2-1', 3.4), e('3-1/3-2/4-1/4-2', 4.8)),
+    p('E - F', e('Multigol 3-6', 1.65), e('0-0/1-1/0-1/1-0', 3), e('1-1/2-1/1-2/2-2', 2.75)), p('G - H', e('Multigol 2-4', 1.52), e('2-0/3-0/4-0', 4.5), e('Under 1.5', 3.75)), p('I - L', e('2', 1.38))] };
+  assert.equal(SIS.colonnaMigliore(s).toFixed(2), '10.06');
+  assert.equal(SIS.incassoMassimo(s).toFixed(2), '35.20');
+  s.partite[0].esiti[1].status = 'lost';
+  vicino(SIS.colonnaMigliore(s), 0.05 * 1.8 * 4.8 * 3 * 4.5 * 1.38);
+});
+
 test('betProfit: colonne vinte meno la spesa, vincita scritta a mano, bonus e statistiche', () => {
   const sistema = { colonna: 1, partite: [p('A - B', e('1', 1.5, 'won'), e('X', 3, 'lost')), p('C - D', e('1', 1.2, 'won'), e('X', 3, 'lost'))] };
   const b = { status: 'won', stake: 4, odds: 9, sistema, payout: '' };

@@ -92,6 +92,14 @@ export function incassoMassimo(s, freebet = false) {
   return netto(s, l.reduce((a, [t]) => a * t, 1), l.reduce((a, [, n]) => a * n, 1), freebet);
 }
 
+// La colonna che paga di piu', da sola: e' la «vincita massima» che mostra Sisal, che non somma le colonne che possono vincere insieme.
+// Contano solo i pronostici ancora vivi.
+export function colonnaMigliore(s, freebet = false) {
+  if (!s?.partite?.length) return 0;
+  const quota = (e) => (e.status === 'lost' ? 0 : e.status === 'void' ? 1 : +e.odds || 0);
+  return netto(s, s.partite.reduce((a, p) => a * Math.max(0, ...p.esiti.map(quota)), 1), 1, freebet);
+}
+
 export const descrizione = (s) => {
   const n = s.partite.length, c = colonne(s), fisse = s.partite.filter((p) => p.esiti.length === 1).length;
   return `${n} ${n === 1 ? 'partita' : 'partite'} · ${c} ${c === 1 ? 'colonna' : 'colonne'}${fisse ? ` · ${fisse} ${fisse === 1 ? 'fissa' : 'fisse'}` : ''}`;

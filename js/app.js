@@ -596,7 +596,7 @@ function betItem(b) {
       <ul class="sis-list">${b.sistema.partite.map((p) => `<li><span class="nome">${esc(p.event)}${p.score ? ` <b>${esc(p.score)}</b>` : ''}</span><span class="es">${p.esiti.map((l) => `<span class="${l.status || 'pending'}">${segno(l)} ${esc(l.selection)} <i>${fmtOdds(l.odds)}</i></span>`).join('')}</span></li>`).join('')}</ul>` : ''}
       <div class="t-foot"><span>Puntata <b>${money(b.stake)}</b></span>${settled
         ? `<span>Esito <b class="${cls(p)}">${signed(p)}</b>${C.betBonus(b) > 0.004 ? ` <span class="bonus-tag">bonus ${signed(C.betBonus(b))}</span>` : ''}</span>`
-        : b.sistema ? `<span>Fino a <b>${money(SIS.incassoMassimo(b.sistema, b.freebet))}</b></span>`
+        : b.sistema ? `<span>Colonna migliore <b>${money(SIS.colonnaMigliore(b.sistema, b.freebet))}</b></span><span>Fino a <b>${money(SIS.incassoMassimo(b.sistema, b.freebet))}</b></span>`
         : `<span>Vincita <b>${money((+b.stake || 0) * ((+b.odds || 0) - (b.freebet ? 1 : 0)))}</b></span>`}</div>
       ${!settled && !isMulti && !b.sistema ? `<div class="quick">
         <button class="btn ok" data-action="settle" data-id="${b.id}" data-status="won">✓ Vinta</button>
@@ -1078,7 +1078,7 @@ function openBet(id, preset = {}) {
     if (!SIS.colonne(s)) return '';
     const st = fd.status, stimate = s.partite.some((p) => p.esiti.some((e) => e.stimata));
     return [SIS.descrizione(s),
-      st === 'pending' ? `incasso massimo ${money(SIS.incassoMassimo(s, !!fd.freebet))}`
+      st === 'pending' ? `incasso massimo ${money(SIS.incassoMassimo(s, !!fd.freebet))}, sommando le colonne che possono vincere insieme · colonna migliore ${money(SIS.colonnaMigliore(s, !!fd.freebet))} (la vincita massima che indica Sisal)`
         : st === 'won' ? `${vinteTesto(s)}, incasso ${money(SIS.incasso(s, !!fd.freebet))}`
           : st === 'lost' ? 'in una partita sono persi tutti i pronostici: nessuna colonna vinta' : '',
       stimate ? 'alcune quote sono stimate (bordo giallo): scrivi quelle vere' : ''].filter(Boolean).join(' · ');
