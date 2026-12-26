@@ -36,14 +36,14 @@ test('chi spegne "Includi le giocate poco convenienti" le toglie tutte dal piano
   assert.equal(p.escluse, 2);
 });
 
-function avvia(giocate) {
+function avvia(giocate, deps = {}) {
   const salvate = [];
   const lab = { piano: { giorno: '2026-12-08', fasce: { fascia_2: 1.05, fascia_15: 1, fascia_1: 0.95 }, giocate } };
   LAB.init({
-    lab: () => lab, settings: () => ({}), bankroll: () => 100, getBets: () => [], isRegistered: () => false,
+    lab: () => lab, settings: () => ({}), bankroll: () => 100, getBets: () => [], isRegistered: () => false, conto: () => '', contoSeg: () => '',
     esc: (s) => String(s ?? ''), money: (v) => `${v.toFixed(2)} €`, fmtOdds: (q) => q.toFixed(2),
     project: (p) => ({ label: p, color: '#000' }), fromParams: (q) => ({ stake: q.get('stake') }),
-    saveBet: (b) => salvate.push(b), openSignal: (b) => salvate.push(b), toast: () => {},
+    saveBet: (b) => salvate.push(b), openSignal: (b) => salvate.push(b), toast: () => {}, ...deps,
   });
   return { lab, salvate };
 }
@@ -73,4 +73,28 @@ test('"Registra tutte" avvisa delle poco convenienti e lascia a mano le quote st
   assert.deepEqual(salvate.map((b) => [b.stake, b.tags]), [['6', 'piano 2 u'], ['1.5', 'piano 0,5 u']]);
   LAB.actions['lab-reg']({ dataset: { id: 'vol' } });
   assert.deepEqual([salvate[2].stake, salvate[2].tags], ['1.5', 'piano 0,5 u']);
+});
+
+test('piano su un conto: bankroll e unità suoi, senza le giocate registrate altrove', () => {
+  const reg = { Sisal: ['a'], Bet365: ['b'] };
+  const { lab, salvate } = avvia([g('a'), g('b'), g('c')], {
+    conto: () => 'Sisal', bankroll: (c) => (c === 'Sisal' ? 50 : 1000), settings: () => ({ piano: { unitMode: 'pct', unit: 2, budget: 0, live: 0 } }),
+    getBets: (c) => (c ? reg[c] : [...reg.Sisal, ...reg.Bet365]), isRegistered: (x, bets) => bets.includes(x.id),
+  });
+  const html = LAB.renderPiano(lab);
+  assert.match(html, /1 giocata del piano già registrata su un altro conto/);
+  assert.doesNotMatch(html, /Partita b/);
+  globalThis.confirm = () => true;
+  LAB.actions['lab-reg-all']();
+  assert.deepEqual(salvate.map((b) => [b.bookmaker, b.stake]), [['Sisal', '2']]);
+});
+
+test('segnale live: riserva e puntate live contate sul conto della scommessa', () => {
+  const oggi = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const live = { strategy: 'live', date: oggi, stake: 6 };
+  const { lab } = avvia([], { getBets: (c) => (c === 'Sisal' ? [] : [live]) });
+  lab.live = { min_n: 1, tassi: [{ info: null, chiave: 'over', da: null, n: 50, p_min: 60 }] };
+  const ctx = { info: 'x', chiave: 'over', minuto: 50 };
+  assert.equal(LAB.liveStake(ctx, 2, 0, 'Sisal').amount, 6);
+  assert.equal(LAB.liveStake(ctx, 2, 0, 'Bet365').amount, 0);
 });

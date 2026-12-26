@@ -82,12 +82,24 @@ export function pianoPuntate(giocate, opt, bankroll) {
   return { unit, budget, budgetTot, live, rows, total, scaled: scale < 1, escluse, tagliate };
 }
 
-function presetOf(g, stake) {
+// Il piano sul conto scelto: unità, budget e bankroll suoi. Le giocate già registrate su un altro conto non
+// si contano: ogni giocata si fa su un conto solo.
+function pianoDi(lab) {
+  const conto = deps.conto();
+  const bets = deps.getBets(), sue = conto ? deps.getBets(conto) : bets;
+  const tutte = lab?.piano?.giocate || [];
+  const giocate = conto ? tutte.filter((g) => deps.isRegistered(g, sue) || !deps.isRegistered(g, bets)) : tutte;
+  const opt = pianoOpts(deps.settings(conto));
+  return { conto, opt, bets: sue, altrove: tutte.length - giocate.length, p: pianoPuntate(giocate, opt, deps.bankroll(conto)) };
+}
+
+function presetOf(g, stake, conto) {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(g.bankbet || {})) if (v != null && v !== '') params.set(k, String(v));
   params.set('stake', String(Math.round(stake * 100) / 100));
   const preset = deps.fromParams(params);
   preset.strategy = 'piano';
+  if (conto) preset.bookmaker = conto;
   preset.tags = [preset.tags, `piano ${units(unitaDi(g))}`].filter(Boolean).join(', ');
   return preset;
 }
@@ -121,16 +133,16 @@ export function liveUsed(bets, day) {
 
 // Puntata suggerita per un segnale live alla quota vista sul bookmaker: valore = p_min × quota, le stesse
 // fasce del piano (2 / 1,5 / 1 unità), niente sotto la fascia più bassa, mai oltre la riserva live rimasta.
-export function liveStake(ctx, odds, existingStake = 0) {
+export function liveStake(ctx, odds, existingStake = 0, conto = '') {
   const { money } = deps;
   const lab = deps.lab();
   const r = liveRate(lab, ctx.info, ctx.chiave, ctx.minuto);
   if (!r) return { amount: null, text: 'Pochi segnali chiusi per questa scelta: puntata a mano' };
-  const opt = pianoOpts(deps.settings());
-  const p = pianoPuntate([], opt, deps.bankroll());
+  const opt = pianoOpts(deps.settings(conto));
+  const p = pianoPuntate([], opt, deps.bankroll(conto));
   const f = { ...DEFAULT_FASCE, ...(lab?.piano?.fasce || {}) };
   const day = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
-  const used = Math.max(0, liveUsed(deps.getBets(), day) - existingStake);
+  const used = Math.max(0, liveUsed(deps.getBets(conto), day) - existingStake);
   const room = p.live > 0 ? Math.max(0, p.live - used) : Infinity;
   const base = `centra ${nf(r.p_min, 0)}% (prudente, su ${r.n})`;
   // Over, prossimo gol e vittoria dipendono dallo stesso gol: una seconda scelta raddoppia il rischio.
@@ -146,7 +158,7 @@ export function liveStake(ctx, odds, existingStake = 0) {
   let amount = Math.max(step, Math.round((u * p.unit) / step) * step);
   let note = '';
   if (amount > room) { amount = Math.floor(room / step) * step; note = room > 0 ? ` · ridotta alla riserva live rimasta (${money(room)})` : ' · riserva live di oggi finita'; }
-  return { amount: Math.round(amount * 100) / 100, text: `Valore ${nf(valore, 2)} → ${units(u)} (${base})${note}${warn}` };
+  return { amount: Math.round(amount * 100) / 100, text: `Valore ${nf(valore, 2)} → ${units(u)} (${base})${conto ? ` su ${conto}` : ''}${note}${warn}` };
 }
 
 // Dati del modulo per registrare una scelta di un segnale TotalCorner con la strategia "live".
@@ -198,22 +210,21 @@ export function pollRichieste() {
 export const actions = {
   'lab-reg'(el) {
     const lab = deps.lab();
-    const { rows } = pianoPuntate(lab?.piano?.giocate, pianoOpts(deps.settings()), deps.bankroll());
+    const { p: { rows }, conto } = pianoDi(lab);
     const r = rows.find((x) => x.g.id === el.dataset.id);
-    if (r) deps.openSignal(presetOf(r.g, r.stake));
+    if (r) deps.openSignal(presetOf(r.g, r.stake, conto));
   },
   'lab-reg-all'() {
     const lab = deps.lab();
-    const bets = deps.getBets();
-    const { rows } = pianoPuntate(lab?.piano?.giocate, pianoOpts(deps.settings()), deps.bankroll());
+    const { p: { rows }, conto, bets } = pianoDi(lab);
     const todo = rows.filter((r) => !deps.isRegistered(r.g, bets));
     const pronte = todo.filter((r) => r.g.quota && !r.g.stimata);
     const amano = todo.length - pronte.length;
     if (!pronte.length) { deps.toast(amano ? 'Le giocate rimaste hanno la quota da inserire: registrale una per una' : 'Niente da registrare'); return; }
     const tot = pronte.reduce((a, r) => a + r.stake, 0);
     const poco = pronte.filter((r) => pocoConveniente(r.g)).length;
-    if (!confirm(`Registrare ${pronte.length} giocate per ${deps.money(tot)} in totale, con la quota del piano?${poco ? `\n${poco} ${poco === 1 ? 'è poco conveniente' : 'sono poco convenienti'}: in media in perdita.` : ''}${amano ? `\n${amano} con la quota stimata restano da registrare a mano.` : ''}`)) return;
-    for (const r of pronte) deps.saveBet(presetOf(r.g, r.stake));
+    if (!confirm(`Registrare ${pronte.length} giocate per ${deps.money(tot)} in totale${conto ? ` su ${conto}` : ''}, con la quota del piano?${poco ? `\n${poco} ${poco === 1 ? 'è poco conveniente' : 'sono poco convenienti'}: in media in perdita.` : ''}${amano ? `\n${amano} con la quota stimata restano da registrare a mano.` : ''}`)) return;
+    for (const r of pronte) deps.saveBet(presetOf(r.g, r.stake, conto));
     deps.toast(`${pronte.length} giocate registrate${amano ? ` · ${amano} da completare a mano` : ''}`);
   },
   'lab-metodo'(el) { ui.metodo = el.dataset.m; deps.rerender(); },
@@ -252,10 +263,11 @@ export function bind(view) {
   for (const inp of view.querySelectorAll('[data-piano]')) {
     inp.addEventListener('change', () => {
       const k = inp.dataset.piano;
-      const cur = pianoOpts(deps.settings());
+      const conto = deps.conto();
+      const cur = pianoOpts(deps.settings(conto));
       let v = inp.type === 'checkbox' ? inp.checked : inp.tagName === 'SELECT' && !/^\d/.test(inp.value) ? inp.value : parseFloat(String(inp.value).replace(',', '.'));
       if (typeof v === 'number' && !(v >= 0)) v = DEFAULT_PIANO[k];
-      deps.updateSettings({ piano: { ...cur, [k]: v } });
+      deps.salvaPiano({ ...cur, [k]: v }, conto);
       deps.rerender();
     });
   }
@@ -322,16 +334,14 @@ function capienza(p, bets) {
 
 export function renderPiano(lab) {
   const { esc, money } = deps;
-  const opt = pianoOpts(deps.settings());
   const pn = lab.piano || { giocate: [] };
-  const p = pianoPuntate(pn.giocate, opt, deps.bankroll());
-  const bets = deps.getBets();
+  const { conto, opt, bets, altrove, p } = pianoDi(lab);
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
   const vecchio = pn.giorno && pn.giorno < today;
   const regCount = p.rows.filter((r) => deps.isRegistered(r.g, bets)).length;
-  const head = `<section class="lab-hero">
+  const head = `${deps.contoSeg()}<section class="lab-hero">
     <div class="lab-hero-l">
-      <div class="label-caps">Piano ${pn.giorno === today ? 'di oggi' : pn.giorno ? `del ${esc(pn.giorno.split('-').reverse().join('/'))}` : ''}</div>
+      <div class="label-caps">Piano ${pn.giorno === today ? 'di oggi' : pn.giorno ? `del ${esc(pn.giorno.split('-').reverse().join('/'))}` : ''}${conto ? ` · ${esc(conto)}` : ''}</div>
       <div class="lab-total">${money(p.total)}</div>
       <div class="hint">${p.rows.length} giocat${p.rows.length === 1 ? 'a' : 'e'} · unità ${money(p.unit)}${p.budget > 0 ? ` · budget ${money(p.budgetTot)}${p.live > 0 ? `, ${money(p.live)} per i live` : ''}` : ''}${p.scaled ? ' · ridotte in proporzione al budget' : ''}</div>
     </div>
@@ -342,6 +352,7 @@ export function renderPiano(lab) {
     ${p.budgetTot > 0 ? capienza(p, bets) : ''}</section>`;
   const nPoco = p.rows.filter((r) => pocoConveniente(r.g)).length;
   const info = [
+    altrove ? `<div class="hint">${altrove} giocat${altrove === 1 ? 'a' : 'e'} del piano già registrat${altrove === 1 ? 'a' : 'e'} su un altro conto.</div>` : '',
     nPoco ? `<div class="hint">${nPoco} giocat${nPoco === 1 ? 'a' : 'e'} poco convenient${nPoco === 1 ? 'e' : 'i'} con la puntata minima: in media in perdita, o senza una quota reale. Decidi tu se giocarle.</div>` : '',
     vecchio ? `<div class="alert">Piano del ${esc(pn.giorno)}: la VM non l'ha ancora rifatto oggi (gira alle 8:05, 12:05, 17:05 e 20:05).</div>` : '',
     p.escluse ? `<div class="hint">${p.escluse} giocat${p.escluse === 1 ? 'a' : 'e'} poco convenient${p.escluse === 1 ? 'e' : 'i'} esclus${p.escluse === 1 ? 'a' : 'e'} (vedi le impostazioni del piano).</div>` : '',
@@ -350,7 +361,7 @@ export function renderPiano(lab) {
   const list = p.rows.length ? `<div class="lab-list">${p.rows.map((r) => giocataRow(r, bets)).join('')}</div>`
     : `<div class="card hint">Nessuna giocata nel piano${pn.fino ? ` fino alle ${hhmm(pn.fino)} di domani` : ''}. Il piano si rifà dopo la bolletta mista del mattino e più volte al giorno.</div>`;
   return `${head}${info}${list}
-    <details class="card lab-settings"><summary><b>Unità e budget</b> <span class="hint">${money(p.unit)} a unità${p.budgetTot > 0 ? ` · ${money(p.budgetTot)} al giorno${p.live > 0 ? `, ${money(p.live)} live` : ''}` : ''}</span></summary>${pianoControls(opt)}
+    <details class="card lab-settings"><summary><b>Unità e budget${conto ? ` · ${esc(conto)}` : ''}</b> <span class="hint">${money(p.unit)} a unità${p.budgetTot > 0 ? ` · ${money(p.budgetTot)} al giorno${p.live > 0 ? `, ${money(p.live)} live` : ''}` : ''}</span></summary>${pianoControls(opt)}
       <div class="hint">Fascia × unità: 2 u con valore ≥ ${nf(pn.fasce?.fascia_2, 2)}, 1,5 u da ${nf(pn.fasce?.fascia_15, 2)}, 1 u da ${nf(pn.fasce?.fascia_1, 2)}, sotto 0,5 u. Con valore sotto 1 o senza una quota reale sempre 0,5 u, con un avviso. Valore = probabilità corretta dalla calibrazione × quota: 80% a quota 1,30 fa 1,04 e conviene, 70% fa 0,91 e in media perde. Se la somma supera il budget (meno la parte per i live), tutte le puntate scendono in proporzione. Live: valore = centrate prudenti del segnale × quota che vedi, stesse fasce; sotto la fascia da 1 unità non si gioca.</div></details>`;
 }
 

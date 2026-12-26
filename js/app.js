@@ -73,12 +73,36 @@ function download(name, text, type) {
 const TX_TYPES = { deposit: 'Deposito', withdrawal: 'Prelievo', bonus: 'Bonus accreditato', transfer: 'Trasferimento', adjust: 'Rettifica saldo' };
 
 // Dati della vista: tutto, o solo il conto scelto con il selettore (Home, Schedine, Statistiche, Bankroll).
-// Puntate suggerite, limiti e segnali usano sempre il totale.
+// Puntate e Piano non dipendono dal selettore: usano il conto della scommessa (vedi scopo).
 function contoScelto() {
   if (!ui.conto) return '';
   return CO.contiUsati(store.get()).find((a) => CO.stesso(a.name, ui.conto))?.name || '';
 }
 const viewData = () => CO.soloConto(store.get(), contoScelto());
+
+// Dati su cui calcolare una puntata: il conto del bookmaker se ha soldi suoi, altrimenti tutto.
+function scopo(book) {
+  const conto = CO.contoProprio(store.get(), book);
+  return { conto, d: CO.soloConto(store.get(), conto) };
+}
+
+// Conto su cui si gioca il Piano; '' finché non ci sono almeno due conti con soldi propri.
+function pianoConto() {
+  const list = CO.contiPropri(store.get());
+  if (list.length < 2) return '';
+  const { lastBookmaker } = store.get().settings;
+  for (const n of [ui.pianoConto, lastBookmaker, defaultOf('bookmakers')]) {
+    const a = n && list.find((x) => CO.stesso(x.name, n));
+    if (a) return a.name;
+  }
+  return list[0].name;
+}
+
+function pianoContoSeg() {
+  const sel = pianoConto();
+  if (!sel) return '';
+  return `<div class="conto-seg" role="group" aria-label="Conto su cui giocare il piano">${CO.contiPropri(store.get()).map((a) => `<button class="${a.name === sel ? 'on' : ''}" data-action="piano-conto" data-conto="${esc(a.name)}" aria-pressed="${a.name === sel}"><span>Gioca su ${esc(a.name)}</span><b>${money(a.balance)}</b></button>`).join('')}</div>`;
+}
 
 function contoSeg() {
   const list = CO.contiUsati(store.get());
@@ -105,30 +129,37 @@ function usesAccounts() {
   return store.get().transactions.some((t) => t.type === 'transfer' || (t.bookmaker || '').trim());
 }
 
-function lossSince(fromDate) {
-  const p = store.get().bets
-    .filter((b) => C.isSettled(b) && (b.settledDate || b.date) >= fromDate)
-    .reduce((a, b) => a + C.betProfit(b), 0);
+function lossSince(fromDate, bets = store.get().bets) {
+  const p = profitBetween(fromDate, bets);
   return p < 0 ? -p : 0;
 }
 
+// Limiti da controllare: quelli comuni sulla somma dei conti e quelli di ogni conto.
+function limiti() {
+  const d = store.get();
+  return ['', ...CO.contiUsati(d).map((a) => a.name)].map((conto) => ({ conto, l: CO.limitiDi(d.settings, conto), bets: CO.soloConto(d, conto).bets }));
+}
+
 function stopLossAlerts() {
-  const s = store.get().settings;
   const out = [];
-  const day = lossSince(today());
-  const week = lossSince(daysAgo(6));
-  if (s.dailyStopLoss > 0 && day >= s.dailyStopLoss) out.push(`Stop-loss giornaliero raggiunto: perdita oggi ${money(day)} (limite ${money(s.dailyStopLoss)}). Fermati per oggi.`);
-  else if (s.dailyStopLoss > 0 && day >= s.dailyStopLoss * 0.75) out.push(`Attenzione: perdita oggi ${money(day)}, vicina al limite di ${money(s.dailyStopLoss)}.`);
-  if (s.weeklyStopLoss > 0 && week >= s.weeklyStopLoss) out.push(`Stop-loss settimanale raggiunto: perdita ultimi 7 giorni ${money(week)} (limite ${money(s.weeklyStopLoss)}).`);
+  for (const { conto, l, bets } of limiti()) {
+    const su = conto ? ` su ${conto}` : '';
+    const day = lossSince(today(), bets);
+    const week = lossSince(daysAgo(6), bets);
+    if (l.dailyStopLoss > 0 && day >= l.dailyStopLoss) out.push(`Stop-loss giornaliero${su} raggiunto: perdita oggi ${money(day)} (limite ${money(l.dailyStopLoss)}). Fermati per oggi${su}.`);
+    else if (l.dailyStopLoss > 0 && day >= l.dailyStopLoss * 0.75) out.push(`Attenzione: perdita oggi${su} ${money(day)}, vicina al limite di ${money(l.dailyStopLoss)}.`);
+    if (l.weeklyStopLoss > 0 && week >= l.weeklyStopLoss) out.push(`Stop-loss settimanale${su} raggiunto: perdita ultimi 7 giorni ${money(week)} (limite ${money(l.weeklyStopLoss)}).`);
+  }
   return out;
 }
 
 function infoAlerts() {
   const d = store.get();
-  const s = d.settings;
   const out = [];
-  const todayP = d.bets.filter((b) => C.isSettled(b) && (b.settledDate || b.date) === today()).reduce((a, b) => a + C.betProfit(b), 0);
-  if (s.dailyStopWin > 0 && todayP >= s.dailyStopWin) out.push(`Obiettivo di giornata raggiunto (${signed(todayP)}): è un buon momento per fermarti.`);
+  for (const { conto, l, bets } of limiti()) {
+    const todayP = profitBetween(today(), bets);
+    if (l.dailyStopWin > 0 && todayP >= l.dailyStopWin) out.push(`Obiettivo di giornata${conto ? ` su ${esc(conto)}` : ''} raggiunto (${signed(todayP)}): è un buon momento per fermarti.`);
+  }
   const stale = d.bets.filter((b) => !C.isSettled(b) && b.date < daysAgo(2)).length;
   if (stale) out.push(`<span>${stale === 1 ? 'Una scommessa è' : `${stale} scommesse sono`} ancora "in corso" da più di due giorni: aggiorna l'esito.</span> <a href="#bets" data-action="show-pending" data-tutti="1">Aggiorna</a>`);
   return out;
@@ -145,18 +176,17 @@ function masanielloInfo(m) {
 
 const MSTATUS = { active: 'Attivo', won: 'Completato ✓', lost: 'Fallito', closed: 'Chiuso' };
 
-function currentUnit() {
-  const d = store.get();
+function currentUnit(d = store.get()) {
   const { points } = C.bankrollSeries(d.bets, d.transactions);
-  return S.unitValue(d.settings, points, balances().balance, today().slice(0, 8) + '01');
+  return S.unitValue(d.settings, points, balances(d).balance, today().slice(0, 8) + '01');
 }
 
-// Limite all'esposizione totale (puntate in corso + nuova) come % del saldo.
-function exposureCap(amount, existingId) {
-  const s = store.get().settings;
+// Limite all'esposizione (puntate in corso + nuova) come % del saldo, sul conto della scommessa.
+function exposureCap(amount, existingId, d) {
+  const s = d.settings;
   if (!(s.maxExposurePct > 0) || !(amount > 0)) return { amount, capped: false };
-  const b = balances();
-  const own = existingId ? +(store.get().bets.find((x) => x.id === existingId && !C.isSettled(x) && !x.freebet)?.stake || 0) : 0;
+  const b = balances(d);
+  const own = existingId ? +(d.bets.find((x) => x.id === existingId && !C.isSettled(x) && !x.freebet)?.stake || 0) : 0;
   const room = Math.max(0, (b.balance * s.maxExposurePct) / 100 - (b.pendingStake - own));
   return amount > room ? { amount: room, capped: true } : { amount, capped: false };
 }
@@ -164,19 +194,21 @@ function exposureCap(amount, existingId) {
 function suggestStake(v, existingId) {
   const d = store.get();
   const s = d.settings;
-  const { available } = balances();
+  const { conto, d: dc } = scopo(choiceValue(v, 'bookmaker'));
+  const su = conto ? ` su ${conto}` : '';
+  const available = Math.max(0, balances(dc).available);
   const odds = num(v.odds);
   const capped = (r) => {
-    const c = exposureCap(r.amount, existingId);
-    return c.capped ? { amount: c.amount, text: `${r.text} · ridotta per l'esposizione massima (${s.maxExposurePct}% del saldo)` } : r;
+    const c = exposureCap(r.amount, existingId, dc);
+    return c.capped ? { amount: c.amount, text: `${r.text} · ridotta per l'esposizione massima (${s.maxExposurePct}% del saldo${su})` } : r;
   };
   if (v.strategy === 'live') {
     if (!liveCtx) return { amount: null, text: 'Puntata live: registra la scelta dal segnale TotalCorner in Segnali' };
-    const own = existingId ? +(d.bets.find((x) => x.id === existingId)?.stake || 0) : 0;
-    return LAB.liveStake(liveCtx, odds, own);
+    const own = existingId ? +(dc.bets.find((x) => x.id === existingId)?.stake || 0) : 0;
+    return LAB.liveStake(liveCtx, odds, own, conto);
   }
   if (v.strategy === 'flat') {
-    return capped({ amount: (available * s.flatPct) / 100, text: `Flat ${s.flatPct}% del disponibile` });
+    return capped({ amount: (available * s.flatPct) / 100, text: `Flat ${s.flatPct}% del disponibile${su}` });
   }
   if (v.strategy === 'kelly') {
     let p = num(v.prob) / 100;
@@ -189,13 +221,13 @@ function suggestStake(v, existingId) {
     }
     const k = C.kelly(p, odds, s.kellyFraction, s.kellyCap);
     if (k.full <= 0) return { amount: 0, text: `Nessun valore (EV ${pct(k.edge)}): Kelly consiglia di non giocare${note}` };
-    return capped({ amount: (available * k.pct) / 100, text: `Kelly ${({ 1: 'pieno', 0.5: '½', 0.25: '¼', 0.1: '1/10' })[+s.kellyFraction] || '×' + s.kellyFraction}: ${pct(k.pct / 100, 2)} del disponibile${k.capped ? ' (limitato dal tetto)' : ''}${note}` });
+    return capped({ amount: (available * k.pct) / 100, text: `Kelly ${({ 1: 'pieno', 0.5: '½', 0.25: '¼', 0.1: '1/10' })[+s.kellyFraction] || '×' + s.kellyFraction}: ${pct(k.pct / 100, 2)} del disponibile${su}${k.capped ? ' (limitato dal tetto)' : ''}${note}` });
   }
   if (v.strategy === 'units') {
     const conf = num(v.confidence);
-    const u = currentUnit();
-    if (!(conf > 0)) return { amount: null, text: `1 unità = ${money(u.unit)}: scegli la fiducia` };
-    return capped({ amount: conf * u.unit, text: `${conf} ${conf === 1 ? 'unità' : 'unità'} × ${money(u.unit)}` });
+    const u = currentUnit(dc);
+    if (!(conf > 0)) return { amount: null, text: `1 unità${su} = ${money(u.unit)}: scegli la fiducia` };
+    return capped({ amount: conf * u.unit, text: `${conf} ${conf === 1 ? 'unità' : 'unità'} × ${money(u.unit)}${su}` });
   }
   if (v.strategy === 'target') {
     if (!(odds > 1)) return { amount: null, text: `Inserisci la quota (obiettivo ${money(s.targetWin)})` };
@@ -234,6 +266,7 @@ const ui = {
   homePeriod: '30',
   homeMode: (() => { try { return localStorage.getItem('bankbet.homeMode') || 'profit'; } catch { return 'profit'; } })(),
   conto: (() => { try { return localStorage.getItem('bankbet.conto') || ''; } catch { return ''; } })(),
+  pianoConto: (() => { try { return localStorage.getItem('bankbet.pianoConto') || ''; } catch { return ''; } })(),
   txType: 'deposit',
   txBook: '',
   focusTx: false,
@@ -454,25 +487,32 @@ function renderHome() {
 }
 
 function limitsCard() {
-  const s = store.get().settings;
-  if (!(s.dailyStopLoss > 0) && !(s.weeklyStopLoss > 0) && !(s.monthlyGoal > 0)) {
-    return `<div class="card"><div class="card-head"><span class="label-caps">Limiti e obiettivi</span><a href="#settings">Imposta</a></div>
-      <div class="hint">Nessun limite impostato. Uno stop-loss giornaliero o settimanale ti aiuta a fermarti nelle giornate storte.</div></div>`;
+  const sel = contoScelto();
+  const gruppi = limiti().filter((g) => (!sel || g.conto === sel) && (g.l.dailyStopLoss > 0 || g.l.weeklyStopLoss > 0 || g.l.monthlyGoal > 0));
+  const titolo = `Limiti e obiettivi${sel ? ` · ${esc(sel)}` : ''}`;
+  if (!gruppi.length) {
+    return `<div class="card"><div class="card-head"><span class="label-caps">${titolo}</span><a href="#settings">Imposta</a></div>
+      <div class="hint">Nessun limite impostato${sel ? ` su ${esc(sel)}` : ''}. Uno stop-loss giornaliero o settimanale ti aiuta a fermarti nelle giornate storte.</div></div>`;
   }
-  const monthP = profitBetween(today().slice(0, 8) + '01');
   const meter = (label, used, limit) => {
     const w = Math.min(100, (used / limit) * 100);
     return `<div class="meter ${used >= limit ? 'over' : ''}">
       <div class="top"><span>${label}</span><span class="big-num">${fmt(used)} / ${money(limit)}</span></div>
       <div class="bar" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(w)}"><div style="width:${w}%"></div></div></div>`;
   };
-  const goal = s.monthlyGoal > 0 ? `<div class="meter goal ${monthP >= s.monthlyGoal ? 'done' : ''}">
-      <div class="top"><span>Obiettivo del mese</span><span class="big-num ${cls(monthP)}">${signed(monthP)} / ${money(s.monthlyGoal)}</span></div>
-      <div class="bar" role="progressbar" aria-label="Obiettivo del mese" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(Math.max(0, Math.min(100, (monthP / s.monthlyGoal) * 100)))}"><div style="width:${Math.max(0, Math.min(100, (monthP / s.monthlyGoal) * 100))}%"></div></div></div>` : '';
-  return `<div class="card"><div class="card-head"><span class="label-caps">Limiti e obiettivi</span><a href="#settings">Modifica</a></div>
-    ${s.dailyStopLoss > 0 ? meter('Perdita oggi', lossSince(today()), s.dailyStopLoss) : ''}
-    ${s.weeklyStopLoss > 0 ? meter('Perdita ultimi 7 giorni', lossSince(daysAgo(6)), s.weeklyStopLoss) : ''}
-    ${goal}${contoScelto() ? '<div class="hint">Limiti e obiettivi valgono su tutti i conti insieme.</div>' : ''}</div>`;
+  const goal = (label, monthP, target) => {
+    const w = Math.max(0, Math.min(100, (monthP / target) * 100));
+    return `<div class="meter goal ${monthP >= target ? 'done' : ''}">
+      <div class="top"><span>${label}</span><span class="big-num ${cls(monthP)}">${signed(monthP)} / ${money(target)}</span></div>
+      <div class="bar" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(w)}"><div style="width:${w}%"></div></div></div>`;
+  };
+  return `<div class="card"><div class="card-head"><span class="label-caps">${titolo}</span><a href="#settings">Modifica</a></div>
+    ${gruppi.map(({ conto, l, bets }) => {
+      const su = conto && !sel ? ` · ${esc(conto)}` : '';
+      return `${l.dailyStopLoss > 0 ? meter(`Perdita oggi${su}`, lossSince(today(), bets), l.dailyStopLoss) : ''}
+    ${l.weeklyStopLoss > 0 ? meter(`Perdita ultimi 7 giorni${su}`, lossSince(daysAgo(6), bets), l.weeklyStopLoss) : ''}
+    ${l.monthlyGoal > 0 ? goal(`Obiettivo del mese${su}`, profitBetween(today().slice(0, 8) + '01', bets), l.monthlyGoal) : ''}`;
+    }).join('')}</div>`;
 }
 
 function calendarCard(bets) {
@@ -1896,8 +1936,9 @@ function renderSettings() {
       ${toolsCard()}
       <div class="card stack">
         <div class="spread"><h3>Piano del giorno</h3><a class="hint" href="#signals" data-action="go-piano">Apri il piano</a></div>
-        ${LAB.pianoControls(LAB.pianoOpts(s))}
-        <div class="hint">Puntata = fascia (0,5–2 unità secondo il valore) × unità. Se la somma del giorno supera il budget, tutte le puntate scendono in proporzione. In % le cifre seguono il bankroll: se cala, calano anche le puntate.</div>
+        ${pianoContoSeg()}
+        ${LAB.pianoControls(LAB.pianoOpts(CO.conPiano(s, pianoConto())))}
+        <div class="hint">Puntata = fascia (0,5–2 unità secondo il valore) × unità. Se la somma del giorno supera il budget, tutte le puntate scendono in proporzione. In % le cifre seguono il bankroll${pianoConto() ? ` di ${esc(pianoConto())}` : ''}: se cala, calano anche le puntate.${pianoConto() ? ' Ogni conto ha la sua unità e il suo budget.' : ''}</div>
       </div>
       <div class="grid grid-2">
         <div class="card stack">
@@ -1908,15 +1949,12 @@ function renderSettings() {
               <select data-setting="kellyFraction">${[[1, 'Pieno'], [0.5, '½'], [0.25, '¼'], [0.1, '1/10']].map(([v, l]) => `<option value="${v}" ${+s.kellyFraction === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
             <label class="field">Tetto Kelly (% bankroll)<input data-setting="kellyCap" inputmode="decimal" value="${s.kellyCap}"></label>
             <label class="field">Valuta<input data-setting="currency" value="${esc(s.currency)}" maxlength="4"></label>
-            <label class="field">Stop-loss giornaliero<input data-setting="dailyStopLoss" inputmode="decimal" value="${s.dailyStopLoss || ''}" placeholder="0 = off"></label>
-            <label class="field">Stop-loss settimanale<input data-setting="weeklyStopLoss" inputmode="decimal" value="${s.weeklyStopLoss || ''}" placeholder="0 = off"></label>
-            <label class="field">Stop-win giornaliero<input data-setting="dailyStopWin" inputmode="decimal" value="${s.dailyStopWin || ''}" placeholder="0 = off"></label>
-            <label class="field">Obiettivo mensile<input data-setting="monthlyGoal" inputmode="decimal" value="${s.monthlyGoal || ''}" placeholder="0 = off"></label>
             <label class="field">Esposizione massima (% saldo)<input data-setting="maxExposurePct" inputmode="decimal" value="${s.maxExposurePct || ''}" placeholder="0 = off"></label>
             <label class="field">Kelly con incertezza
               <select data-setting="kellyAdaptive" data-type="bool"><option value="0" ${!s.kellyAdaptive ? 'selected' : ''}>No</option><option value="1" ${s.kellyAdaptive ? 'selected' : ''}>Sì</option></select></label>
           </div>
-          <div class="hint">Le percentuali si applicano al bankroll disponibile (saldo meno le puntate in corso). L'esposizione massima limita la somma delle puntate in corso più la nuova. Kelly con incertezza avvicina la tua probabilità a quella della quota in base a quanto le tue stime hanno funzionato finora (affidabilità attuale ${Math.round(S.estimateReliability(d.bets).w * 100)}%).</div>
+          <div class="hint">Le percentuali si applicano al disponibile (saldo meno le puntate in corso) del conto su cui scommetti, se il conto ha dei movimenti; altrimenti al totale. L'esposizione massima limita la somma delle puntate in corso più la nuova. Kelly con incertezza avvicina la tua probabilità a quella della quota in base a quanto le tue stime hanno funzionato finora (affidabilità attuale ${Math.round(S.estimateReliability(d.bets).w * 100)}%).</div>
+          ${limitiEditor()}
           <h3 style="margin-top:6px">Unità e profitto fisso</h3>
           <div class="form-grid">
             <label class="field">1 unità (% bankroll)<input data-setting="unitPct" inputmode="decimal" value="${s.unitPct}"></label>
@@ -1925,7 +1963,7 @@ function renderSettings() {
             ${s.unitRecalc === 'change' ? `<label class="field">Soglia di ricalcolo (%)<input data-setting="unitChangePct" inputmode="decimal" value="${s.unitChangePct}"></label>` : ''}
             <label class="field">Profitto fisso per giocata<input data-setting="targetWin" inputmode="decimal" value="${s.targetWin}"></label>
           </div>
-          <div class="hint">Oggi 1 unità vale <strong>${money(currentUnit().unit)}</strong> (riferimento ${money(currentUnit().base)}). Con il profitto fisso la puntata è obiettivo ÷ (quota − 1).</div>
+          <div class="hint">Oggi 1 unità vale ${(CO.contiPropri(d).length ? CO.contiPropri(d).map((a) => a.name) : ['']).map((n) => { const u = currentUnit(CO.soloConto(d, n)); return `<strong>${money(u.unit)}</strong>${n ? ` su ${esc(n)}` : ''} (riferimento ${money(u.base)})`; }).join(', ')}. Con il profitto fisso la puntata è obiettivo ÷ (quota − 1).</div>
         </div>
         <div class="card stack">
           <h3>Menù della scheda scommessa</h3>
@@ -1989,6 +2027,12 @@ function renderSettings() {
       toast('Impostazione salvata');
     });
   }
+  for (const inp of $$('[data-limite]')) {
+    inp.addEventListener('change', () => {
+      store.updateSettings(CO.salvaConto(store.get().settings, inp.dataset.conto, { [inp.dataset.limite]: Math.max(0, num(inp.value) || 0) }));
+      toast('Impostazione salvata');
+    });
+  }
   appVersion().then((v) => { if (v && $('#verLine')) $('#verLine').textContent = `BankBet ${v} · si aggiorna da sola: quando esce una versione nuova compare il pulsante "Aggiorna"`; });
   for (const inp of $$('input[id^="add-"]')) {
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inp.nextElementSibling.click(); } });
@@ -1996,6 +2040,19 @@ function renderSettings() {
   $('#themeSel').addEventListener('change', (e) => { localStorage.setItem('bankbet.theme', e.target.value); applyTheme(); render(); });
   $('#importFile').addEventListener('change', importJSON);
   LAB.bind(view);
+}
+
+// Limiti in euro: una colonna per la somma dei conti e una per ogni conto.
+function limitiEditor() {
+  const s = store.get().settings;
+  const usati = CO.contiUsati(store.get()).map((a) => a.name);
+  const cols = ['', ...(usati.length > 1 ? usati : [])];
+  return `<h3 style="margin-top:6px">Limiti e obiettivi (${esc(s.currency)})</h3>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Tabella scorrevole"><table class="limiti">
+      <tr><th><span class="sr-only">Limite</span></th>${cols.map((c) => `<th>${c ? esc(c) : cols.length > 1 ? 'Tutti' : 'Importo'}</th>`).join('')}</tr>
+      ${Object.entries(CO.LIMITI).map(([k, l]) => `<tr><td>${l}</td>${cols.map((c) => `<td><input data-limite="${k}" data-conto="${esc(c)}" inputmode="decimal" value="${String(CO.limitiDi(s, c)[k] || '').replace('.', ',')}" placeholder="off" aria-label="${l}${c ? ` su ${esc(c)}` : cols.length > 1 ? ' su tutti i conti' : ''}"></td>`).join('')}</tr>`).join('')}
+    </table></div>
+    ${cols.length > 1 ? '<div class="hint">«Tutti» controlla la somma dei conti; gli altri limiti valgono solo su quel conto. Restano attivi insieme.</div>' : ''}`;
 }
 
 function listEditor(key) {
@@ -2062,6 +2119,11 @@ const actions = {
     ui.conto = el.dataset.conto;
     ui.betLimit = 100;
     try { localStorage.setItem('bankbet.conto', ui.conto); } catch { /* niente */ }
+    render();
+  },
+  'piano-conto'(el) {
+    ui.pianoConto = el.dataset.conto;
+    try { localStorage.setItem('bankbet.pianoConto', ui.pianoConto); } catch { /* niente */ }
     render();
   },
   'home-period'(el) { ui.homePeriod = el.dataset.period; render(); },
@@ -2407,10 +2469,12 @@ SGN.init({
 LAB.init({
   esc, fmtOdds, money, toast, openSignal, saveBet: quickSaveBet, fromParams: SG.fromParams,
   lab: SGN.lab, reload: () => SGN.load(), project: (k) => SGN.PROJECTS[k] || { label: k, color: 'var(--muted)' },
-  getBets: () => { const d = store.get(); return d.bets.filter((b) => !d.deleted?.[b.id]); },
+  getBets: (conto = '') => { const d = store.get(); return CO.soloConto(d, conto).bets.filter((b) => !d.deleted?.[b.id]); },
+  conto: pianoConto, contoSeg: pianoContoSeg,
   isRegistered: (g, bets) => SGN.isRegistered({ bankbet: g.bankbet || {} }, bets),
-  settings: () => store.get().settings, updateSettings: (patch) => store.updateSettings(patch),
-  bankroll: () => balances().balance,
+  settings: (conto = '') => CO.conPiano(store.get().settings, conto),
+  salvaPiano: (piano, conto) => store.updateSettings(CO.salvaConto(store.get().settings, conto, { piano })),
+  bankroll: (conto = '') => Math.max(0, balances(CO.soloConto(store.get(), conto)).balance),
   rerender: () => { if (current() === 'signals' || current() === 'settings') render(); },
 });
 applyTheme();
