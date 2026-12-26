@@ -50,3 +50,23 @@ test('confronto e linee: periodo, somma uguale al totale, stesse date per tutti'
   assert.deepEqual(l[0].points.map((p) => p.x), l[1].points.map((p) => p.x));
   assert.deepEqual(CO.lineeProfitto([]), []);
 });
+
+test('contiPropri: serve un movimento sul conto, altrimenti vale il totale', () => {
+  const d = dati();
+  d.bets.push(bet('Betflag', 'won', '2026-12-07'));
+  d.transactions.push({ type: 'deposit', amount: 10, date: '2026-12-07' });
+  assert.deepEqual(CO.contiPropri(d).map((a) => a.name), ['Bet365', 'Sisal']);
+  assert.equal(CO.contoProprio(d, 'SISAL'), 'Sisal');
+  assert.equal(CO.contoProprio(d, 'Betflag') + CO.contoProprio(d, '') + CO.contoProprio(d, CO.NO_ACCOUNT), '');
+});
+
+test('impostazioni per conto: il piano parte da quello comune, i limiti no', () => {
+  let s = { dailyStopLoss: 20, piano: { unit: 3 } };
+  assert.equal(CO.conPiano(s, 'Sisal').piano.unit, 3);
+  assert.equal(CO.limitiDi(s, 'Sisal').dailyStopLoss, undefined);
+  s = { ...s, ...CO.salvaConto(s, 'Sisal', { piano: { unit: 1 } }) };
+  s = { ...s, ...CO.salvaConto(s, 'sisal', { dailyStopLoss: 5 }) };
+  s = { ...s, ...CO.salvaConto(s, 'Bet365', { monthlyGoal: 9 }) };
+  assert.deepEqual([CO.conPiano(s, 'SISAL').piano.unit, CO.conPiano(s, 'Bet365').piano.unit, CO.conPiano(s, '').piano.unit], [1, 3, 3]);
+  assert.deepEqual([CO.limitiDi(s, 'Sisal').dailyStopLoss, CO.limitiDi(s, '').dailyStopLoss], [5, 20]);
+});
