@@ -3,6 +3,8 @@ import * as sync from './sync.js';
 import * as C from './calc.js';
 import * as S from './staking.js';
 import * as SIS from './sistema.js';
+import * as CO from './conti.js';
+import { NO_ACCOUNT, txDelta } from './conti.js';
 import * as SG from './signals.js';
 import * as SGN from './segnali.js';
 import * as LAB from './laboratorio.js';
@@ -68,43 +70,36 @@ function download(name, text, type) {
 }
 
 // ---------- Derivati ----------
-const txDelta = (t) => (t.type === 'transfer' ? 0 : t.type === 'withdrawal' ? -t.amount : +t.amount);
 const TX_TYPES = { deposit: 'Deposito', withdrawal: 'Prelievo', bonus: 'Bonus accreditato', transfer: 'Trasferimento', adjust: 'Rettifica saldo' };
-const NO_ACCOUNT = 'Non assegnato';
 
-function balances() {
-  const d = store.get();
+// Dati della vista: tutto, o solo il conto scelto con il selettore (Home, Schedine, Statistiche, Bankroll).
+// Puntate suggerite, limiti e segnali usano sempre il totale.
+function contoScelto() {
+  if (!ui.conto) return '';
+  return CO.contiUsati(store.get()).find((a) => CO.stesso(a.name, ui.conto))?.name || '';
+}
+const viewData = () => CO.soloConto(store.get(), contoScelto());
+
+function contoSeg() {
+  const list = CO.contiUsati(store.get());
+  if (list.length < 2) return '';
+  const sel = contoScelto();
+  const item = (name, label, balance) => `<button class="${name === sel ? 'on' : ''}" data-action="conto" data-conto="${esc(name)}" aria-pressed="${name === sel}"><span>${esc(label)}</span><b>${money(balance)}</b></button>`;
+  return `<div class="conto-seg" role="group" aria-label="Conto da mostrare">${item('', 'Tutti i conti', balances().balance)}${list.map((a) => item(a.name, a.name, a.balance)).join('')}</div>`;
+}
+
+function balances(d = store.get()) {
   const tx = d.transactions.reduce((a, t) => a + txDelta(t), 0);
   const bonus = d.transactions.filter((t) => t.type === 'bonus').reduce((a, t) => a + +t.amount, 0);
+  const moved = d.transactions.filter((t) => t.type === 'giro').reduce((a, t) => a + t.amount, 0); // trasferimenti, solo su un conto
   const profit = d.bets.reduce((a, b) => a + C.betProfit(b), 0);
   const pendingStake = d.bets.filter((b) => !C.isSettled(b)).reduce((a, b) => a + C.realStake(b), 0);
   const balance = tx + profit;
   const adjust = d.transactions.filter((t) => t.type === 'adjust').reduce((a, t) => a + +t.amount, 0);
-  return { balance, available: balance - pendingStake, pendingStake, deposited: tx - bonus - adjust, bonus, adjust, profit };
+  return { balance, available: balance - pendingStake, pendingStake, deposited: tx - bonus - adjust - moved, moved, bonus, adjust, profit };
 }
 
-// Saldo per conto (bookmaker): movimenti, trasferimenti e scommesse con quel bookmaker.
-function accounts() {
-  const d = store.get();
-  const map = new Map();
-  const acc = (name) => {
-    const k = (name || '').trim() || NO_ACCOUNT;
-    if (!map.has(k)) map.set(k, { name: k, cash: 0, profit: 0, pending: 0, bets: 0 });
-    return map.get(k);
-  };
-  for (const t of d.transactions) {
-    if (t.type === 'transfer') { acc(t.from).cash -= +t.amount; acc(t.to).cash += +t.amount; }
-    else acc(t.bookmaker).cash += txDelta(t);
-  }
-  for (const b of d.bets) {
-    const a = acc(b.bookmaker);
-    a.bets++;
-    a.profit += C.betProfit(b);
-    if (!C.isSettled(b)) a.pending += C.realStake(b);
-  }
-  return [...map.values()].map((a) => ({ ...a, balance: a.cash + a.profit, available: a.cash + a.profit - a.pending }))
-    .sort((a, b) => (a.name === NO_ACCOUNT) - (b.name === NO_ACCOUNT) || b.balance - a.balance);
-}
+const accounts = () => CO.conti(store.get());
 
 function usesAccounts() {
   return store.get().transactions.some((t) => t.type === 'transfer' || (t.bookmaker || '').trim());
@@ -135,7 +130,7 @@ function infoAlerts() {
   const todayP = d.bets.filter((b) => C.isSettled(b) && (b.settledDate || b.date) === today()).reduce((a, b) => a + C.betProfit(b), 0);
   if (s.dailyStopWin > 0 && todayP >= s.dailyStopWin) out.push(`Obiettivo di giornata raggiunto (${signed(todayP)}): è un buon momento per fermarti.`);
   const stale = d.bets.filter((b) => !C.isSettled(b) && b.date < daysAgo(2)).length;
-  if (stale) out.push(`<span>${stale === 1 ? 'Una scommessa è' : `${stale} scommesse sono`} ancora "in corso" da più di due giorni: aggiorna l'esito.</span> <a href="#bets" data-action="show-pending">Aggiorna</a>`);
+  if (stale) out.push(`<span>${stale === 1 ? 'Una scommessa è' : `${stale} scommesse sono`} ancora "in corso" da più di due giorni: aggiorna l'esito.</span> <a href="#bets" data-action="show-pending" data-tutti="1">Aggiorna</a>`);
   return out;
 }
 
@@ -238,6 +233,7 @@ const ui = {
   simResult: null,
   homePeriod: '30',
   homeMode: (() => { try { return localStorage.getItem('bankbet.homeMode') || 'profit'; } catch { return 'profit'; } })(),
+  conto: (() => { try { return localStorage.getItem('bankbet.conto') || ''; } catch { return ''; } })(),
   txType: 'deposit',
   txBook: '',
   focusTx: false,
@@ -282,7 +278,7 @@ function renderTop() {
   const sub = name === 'signals' ? CRUMB_SUB[SGN.ui.sub] : name === 'tools' ? CRUMB_SUB.tools : '';
   $('#crumb').innerHTML = `<b>${CRUMB[name] || ''}</b>${sub ? `<i>›</i>${sub}` : ''}`;
   const b = balances();
-  $('#topBalance').innerHTML = `${money(b.balance)}<small>disponibile ${money(b.available)}</small>`;
+  $('#topBalance').innerHTML = `${money(b.balance)}<small>${contoScelto() ? 'tutti i conti · ' : ''}disponibile ${money(b.available)}</small>`;
 }
 
 window.addEventListener('hashchange', () => { if (handleIncoming()) return; render(); window.scrollTo(0, 0); });
@@ -297,9 +293,9 @@ function greeting() {
   return h < 13 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera';
 }
 
-function profitBetween(from, to = '9999-12-31') {
-  return store.get().bets
-    .filter((b) => C.isSettled(b) && (b.settledDate || b.date) >= from && (b.settledDate || b.date) <= to)
+function profitBetween(from, bets = store.get().bets) {
+  return bets
+    .filter((b) => C.isSettled(b) && (b.settledDate || b.date) >= from)
     .reduce((a, b) => a + C.betProfit(b), 0);
 }
 
@@ -308,7 +304,7 @@ function bigMoney(x) {
 }
 
 function renderHome() {
-  const d = store.get();
+  let d = store.get();
   if (!d.transactions.length && !d.bets.length) {
     view.innerHTML = `
       <div class="card stack" style="max-width:520px;margin:24px auto">
@@ -322,7 +318,9 @@ function renderHome() {
       </div>`;
     return;
   }
-  const b = balances();
+  d = viewData();
+  const conto = contoScelto();
+  const b = balances(d);
   const sum = C.summarize(d.bets);
   const st = C.streaks(d.bets);
   const alerts = stopLossAlerts();
@@ -362,11 +360,11 @@ function renderHome() {
   const windowBets = d.bets.filter((x) => C.isSettled(x) && (!from || (x.settledDate || x.date) >= from));
   const lk = C.luck(windowBets);
   const hasEst = d.bets.some((x) => C.betExpected(x) != null);
-  const todayP = profitBetween(today());
+  const todayP = profitBetween(today(), d.bets);
   const todayN = d.bets.filter((x) => C.isSettled(x) && (x.settledDate || x.date) === today()).length;
-  const periodP = profitBetween(from || '0000-00-00');
+  const periodP = profitBetween(from || '0000-00-00', d.bets);
   const monthStart = today().slice(0, 8) + '01';
-  const monthP = profitBetween(monthStart);
+  const monthP = profitBetween(monthStart, d.bets);
   const monthN = d.bets.filter((x) => C.isSettled(x) && (x.settledDate || x.date) >= monthStart).length;
   const pending = d.bets.filter((x) => !C.isSettled(x)).sort((a, z) => (a.date < z.date ? -1 : 1));
   const activeM = d.masaniello.map((m) => ({ m, ...masanielloInfo(m) })).filter((x) => x.state?.status === 'active');
@@ -385,11 +383,12 @@ function renderHome() {
       </div>
       ${alerts.map((a) => `<div class="alert danger">${esc(a)}</div>`).join('')}
       ${infoAlerts().map((a) => `<div class="alert">${a}</div>`).join('')}
+      ${contoSeg()}
       <div class="home-row">
         <section class="card hero home-main" style="gap:0">
           <div class="hero-top">
             <div>
-              <div class="label-caps">Bankroll</div>
+              <div class="label-caps">Bankroll${conto ? ` · ${esc(conto)}` : ''}</div>
               <div class="hero-value">${bigMoney(b.balance)}</div>
               <div class="hero-pills">
                 <span class="pill ${cls(todayP)}">${todayN ? `${arrow(todayP)}${signed(todayP)} oggi` : 'Nessun esito oggi'}</span>
@@ -433,7 +432,7 @@ function renderHome() {
           </div>
         </section>
         <div class="home-side">
-          ${calendarCard()}
+          ${calendarCard(d.bets)}
           <div class="card">
             <div class="card-head"><span class="label-caps">Cicli attivi</span><a href="#tools" data-action="tool-tab" data-tab="${activeM.length || !activeC.length ? 'masaniello' : 'cycles'}">Gestisci</a></div>
             ${activeM.length || activeC.length ? activeM.map(masanielloMini).join('') + activeC.map(cycleMini).join('') : '<div class="hint">Nessun Masaniello o ciclo progressivo attivo.</div>'}
@@ -446,7 +445,7 @@ function renderHome() {
     emptyText: mode === 'profit' ? 'Nessuna scommessa chiusa nel periodo' : 'Nessun movimento nel periodo',
     fmtValue: mode === 'profit' ? signed : money,
     fmtTx: (tx) => {
-      const name = { deposit: 'Deposito', withdrawal: 'Prelievo', bonus: 'Bonus', adjust: 'Rettifica' }[tx.type] || 'Movimento';
+      const name = { deposit: 'Deposito', withdrawal: 'Prelievo', bonus: 'Bonus', adjust: 'Rettifica', giro: 'Trasferimento' }[tx.type] || 'Movimento';
       return `${tx.delta >= 0 ? '⬆' : '⬇'} ${name} ${signed(tx.delta)}`;
     },
     ddRange: dd.maxDrawdown > 0 ? dd.range : null,
@@ -473,10 +472,10 @@ function limitsCard() {
   return `<div class="card"><div class="card-head"><span class="label-caps">Limiti e obiettivi</span><a href="#settings">Modifica</a></div>
     ${s.dailyStopLoss > 0 ? meter('Perdita oggi', lossSince(today()), s.dailyStopLoss) : ''}
     ${s.weeklyStopLoss > 0 ? meter('Perdita ultimi 7 giorni', lossSince(daysAgo(6)), s.weeklyStopLoss) : ''}
-    ${goal}</div>`;
+    ${goal}${contoScelto() ? '<div class="hint">Limiti e obiettivi valgono su tutti i conti insieme.</div>' : ''}</div>`;
 }
 
-function calendarCard() {
+function calendarCard(bets) {
   const nowMonth = today().slice(0, 7);
   const base = ui.calMonth || nowMonth;
   const [Y, M] = base.split('-').map(Number);
@@ -484,7 +483,7 @@ function calendarCard() {
   const days = new Date(Y, M, 0).getDate();
   const lead = (first.getDay() + 6) % 7;
   const daily = new Map();
-  for (const x of store.get().bets) {
+  for (const x of bets) {
     if (!C.isSettled(x)) continue;
     const k = x.settledDate || x.date;
     if (k.slice(0, 7) === base) daily.set(k, (daily.get(k) || 0) + C.betProfit(x));
@@ -631,7 +630,7 @@ function filteredBets() {
   if (f.period === '30') from = daysAgo(29);
   if (f.period === 'month') from = today().slice(0, 8) + '01';
   if (f.period === 'year') from = today().slice(0, 5) + '01-01';
-  return store.get().bets
+  return viewData().bets
     .filter((b) => !f.status || (f.status === 'settled' ? C.isSettled(b) : b.status === f.status))
     .filter((b) => !f.sport || b.sport === f.sport)
     .filter((b) => !from || b.date >= from)
@@ -668,6 +667,7 @@ function renderBets() {
     <div class="stack">
       <div class="spread"><h2>Schedine</h2>
         <button class="btn small" data-action="paste-signal">Incolla segnale</button></div>
+      ${contoSeg()}
       <div class="filters">
         <input class="search" id="fQ" type="search" aria-label="Cerca nelle schedine" placeholder="Cerca evento, selezione, tag…" value="${esc(f.q)}">
         <select id="fStatus" aria-label="Filtra per esito">
@@ -1061,8 +1061,8 @@ function openBet(id, preset = {}) {
       : '';
     const book = choiceValue(fd, 'bookmaker');
     if (book && usesAccounts()) {
-      const a = accounts().find((x) => x.name === book);
-      const own = existing && !C.isSettled(existing) && existing.bookmaker === book ? C.realStake(existing) : 0;
+      const a = accounts().find((x) => CO.stesso(x.name, book));
+      const own = existing && !C.isSettled(existing) && CO.stesso(existing.bookmaker, book) ? C.realStake(existing) : 0;
       const avail = (a ? a.available : 0) + own;
       ret += `${ret ? ' · ' : ''}Disponibile su ${book}: ${money(avail)}${!fd.freebet && stake > avail + 0.005 ? ' ⚠ saldo del conto insufficiente' : ''}`;
     }
@@ -1678,7 +1678,7 @@ function statFrom(k) {
 }
 
 function renderStats() {
-  const d = store.get();
+  const d = viewData();
   const per = ui.statPeriod || 'all';
   const from = statFrom(per);
   const bets = from ? d.bets.filter((b) => C.isSettled(b) && (b.settledDate || b.date) >= from) : d.bets;
@@ -1688,6 +1688,7 @@ function renderStats() {
   const periodSeg = `<div class="seg" role="group" aria-label="Periodo delle statistiche">${STAT_PERIODS.map(([k, l]) => `<button class="${k === per ? 'on' : ''}" data-action="stat-period" data-period="${k}" aria-pressed="${k === per}">${l}</button>`).join('')}</div>`;
   if (!s.settled) {
     view.innerHTML = `<div class="stack"><div class="spread"><h2>Statistiche</h2>${periodSeg}</div>
+      ${contoSeg()}
       <div class="card empty">${d.bets.some(C.isSettled) ? 'Nessuna scommessa chiusa in questo periodo.' : 'Le statistiche compaiono dopo le prime scommesse chiuse: registra una scommessa e segnane l\'esito.'}</div></div>`;
     return;
   }
@@ -1721,9 +1722,12 @@ function renderStats() {
   const withProb = bets.filter((b) => C.isSettled(b) && +b.prob > 0 && b.status !== 'void');
   const actualProb = withProb.reduce((a, b) => a + C.betProfit(b), 0);
 
+  const gruppi = contoScelto() ? [] : CO.confronto(d, from);
+
   view.innerHTML = `
     <div class="stack">
       <div class="spread"><h2>Statistiche</h2>${periodSeg}</div>
+      ${contoSeg()}
       <div class="kpis">
         ${kpi('Profitto', `<span class="${cls(s.profit)}">${signed(s.profit)}</span>`, s.freebetN ? `di cui freebet ${signed(s.freebetProfit)}` : `${s.settled} scommesse chiuse`, 'profit')}
         ${kpi(s.freebetN ? 'Yield senza freebet' : 'Yield', `<span class="${cls(s.yield)}">${pct(s.yield, 2)}</span>`, `giocato ${money(s.staked)}`, 'yield')}
@@ -1732,6 +1736,7 @@ function renderStats() {
         ${s.clvN ? kpi('CLV medio', `<span class="${cls(s.clv)}">${pct(s.clv, 2)}</span>`, `su ${s.clvN} scommesse`, 'clv') : kpi('Win rate', pct(s.winRate, 0), `${s.settled} chiuse`, 'winrate')}
         ${kpi('Max drawdown', `<span class="${maxDrawdown > 0 ? 'neg' : ''}">${maxDrawdown > 0 ? '−' : ''}${money(maxDrawdown)}</span>`, 'dal picco di profitto', 'drawdown')}
       </div>
+      ${confrontoCard(gruppi)}
       <div class="card"><h3>Profitto mensile</h3><div class="chart-wrap"><canvas class="chart" id="chMonth" role="img" aria-label="Profitto per mese"></canvas></div></div>
       ${bonusTot || s.freebetN || winBonusN ? `<div class="card"><h3>Bonus e freebet</h3><p class="hint" style="margin:0">${[
         bonusTot ? `Bonus accreditati sul conto <strong>${money(bonusTot)}</strong>` : '',
@@ -1753,6 +1758,12 @@ function renderStats() {
         </table></div>` : '<div class="empty">Nessuna scommessa chiusa</div>'}
       </div>
     </div>`;
+  if ($('#chConti')) {
+    const css = getComputedStyle(document.documentElement);
+    multiLineChart($('#chConti'), CO.lineeProfitto(gruppi).map((l, i) => ({ ...l, name: esc(l.name), color: css.getPropertyValue(contoColor(i)).trim() })), {
+      baseline: 0, fmtValue: signed, fmtX: (t) => new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }),
+    });
+  }
   const months = new Map();
   for (const x of bets.filter(C.isSettled)) {
     const k = (x.settledDate || x.date).slice(0, 7);
@@ -1763,23 +1774,59 @@ function renderStats() {
     fmtLabel: (l) => { const [m, y] = l.split('/'); return new Date(2000 + +y, +m - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); } });
 }
 
+const contoColor = (i) => `--s${(i % 7) + 1}`;
+const POCHE = 30; // sotto questo numero di scommesse chiuse il confronto dice poco
+
+// Bet365 contro Sisal: le stesse misure, una colonna per conto.
+function confrontoCard(gruppi) {
+  if (gruppi.length < 2) return '';
+  const val = (x, t) => `<span class="${cls(x)}">${t}</span>`;
+  const righe = [
+    ['Saldo oggi', (g) => money(g.conto.balance)],
+    ['Profitto', (g) => val(g.profit, signed(g.profit))],
+    ['Yield', (g) => (g.staked ? val(g.yield, `${g.yield > 0 ? '+' : ''}${pct(g.yield)}`) : '—')],
+    ['Giocato', (g) => money(g.staked)],
+    ['Scommesse chiuse', (g) => g.settled],
+    ['Win rate', (g) => (g.settled ? pct(g.winRate, 0) : '—')],
+    ['Quota media', (g) => (g.avgOdds ? fmtOdds(g.avgOdds) : '—')],
+    ['Puntata media', (g) => (g.avgStake ? money(g.avgStake) : '—')],
+    ['Max drawdown', (g) => (g.maxDrawdown > 0.004 ? `<span class="neg">−${money(g.maxDrawdown)}</span>` : money(0))],
+    ['Serie attuale', (g) => g.serie],
+  ];
+  if (gruppi.some((g) => g.clvN)) righe.push(['CLV medio', (g) => (g.clvN ? val(g.clv, pct(g.clv, 2)) : '—')]);
+  const poche = gruppi.filter((g) => g.settled < POCHE).map((g) => `${esc(g.conto.name)} (${g.settled})`);
+  return `<div class="card stack">
+    <div class="card-head" style="margin:0"><h3>Conti a confronto</h3><span class="hint">profitto cumulato</span></div>
+    <div class="legend">${gruppi.map((g, i) => `<span><i style="background:var(${contoColor(i)})"></i>${esc(g.conto.name)}</span>`).join('')}</div>
+    <div class="chart-wrap"><canvas class="chart" id="chConti" role="img" aria-label="Profitto cumulato di ogni conto nel periodo"></canvas></div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Tabella scorrevole"><table class="confronto">
+      <tr><th><span class="sr-only">Misura</span></th>${gruppi.map((g) => `<th>${esc(g.conto.name)}</th>`).join('')}</tr>
+      ${righe.map(([l, f]) => `<tr><td>${l}</td>${gruppi.map((g) => `<td>${f(g)}</td>`).join('')}</tr>`).join('')}
+    </table></div>
+    <div class="hint">${poche.length ? `Meno di ${POCHE} scommesse chiuse su ${poche.join(' e ')}: la differenza può essere solo fortuna. ` : ''}Per confrontare conti con puntate diverse guarda lo yield, non il profitto.</div>
+  </div>`;
+}
+
 // ---------- BANKROLL ----------
 function renderBankroll() {
   const d = store.get();
-  const b = balances();
-  const txs = d.transactions.slice().sort((a, z) => (a.date < z.date ? 1 : -1));
-  const txDesc = (t) => (t.type === 'transfer'
+  const conto = contoScelto();
+  const v = viewData();
+  const b = balances(v);
+  const txs = v.transactions.slice().sort((a, z) => (a.date < z.date ? 1 : -1));
+  const txDesc = (t) => (t.type === 'transfer' || t.type === 'giro'
     ? `${t.from || NO_ACCOUNT} → ${t.to || NO_ACCOUNT}`
     : [TX_TYPES[t.type], t.bookmaker].filter(Boolean).join(' · '));
   view.innerHTML = `
     <div class="stack">
       <div class="spread"><h2>Bankroll</h2><a class="btn small" href="#settings">${GEAR} Impostazioni</a></div>
+      ${contoSeg()}
       <div class="kpis bank-kpis">
         ${kpi('Saldo', money(b.balance), `disponibile ${money(b.available)}`)}
-        ${kpi('Depositato netto', money(b.deposited), 'depositi − prelievi')}
+        ${kpi('Depositato netto', money(b.deposited), b.moved ? `trasferimenti ${signed(b.moved)}` : 'depositi − prelievi')}
         ${kpi('Profitto', `<span class="${cls(b.profit)}">${signed(b.profit)}</span>`, ['dalle scommesse', b.bonus ? `bonus ${money(b.bonus)}` : '', Math.abs(b.adjust) > 0.004 ? `rettifiche ${signed(b.adjust)}` : ''].filter(Boolean).join(' · '))}
       </div>
-      ${accountsCard()}
+      ${conto ? '' : accountsCard()}
       <div class="card stack">
         <h3>Nuovo movimento</h3>
         <div class="form-grid">
@@ -1788,7 +1835,7 @@ function renderBankroll() {
           ${ui.txType === 'transfer' ? `
           <label class="field">Da<input id="txFrom" list="dlAcc" placeholder="${NO_ACCOUNT}"></label>
           <label class="field">A<input id="txTo" list="dlAcc" placeholder="es. Snai"></label>` : `
-          <label class="field full">Conto (bookmaker)<input id="txBook" list="dlAcc" value="${esc(ui.txBook || '')}" placeholder="${ui.txType === 'adjust' ? 'vuoto = saldo totale' : 'opz. es. Bet365'}"></label>`}
+          <label class="field full">Conto (bookmaker)<input id="txBook" list="dlAcc" value="${esc(ui.txBook || (CO.stesso(conto, NO_ACCOUNT) ? '' : conto))}" placeholder="${ui.txType === 'adjust' ? 'vuoto = saldo totale' : 'opz. es. Bet365'}"></label>`}
           ${ui.txType === 'adjust' ? '<div class="hint full" id="txHint"></div>' : ''}
           <label class="field">Data<input id="txDate" type="date" value="${today()}"></label>
           <label class="field">Nota<input id="txNote" placeholder="opz."></label>
@@ -1797,10 +1844,10 @@ function renderBankroll() {
         <button class="btn primary" data-action="add-tx">Registra movimento</button>
       </div>
       ${txs.length ? `<div class="card">
-        <div class="card-head"><h3>Movimenti</h3><span class="hint">${txs.length}</span></div>
+        <div class="card-head"><h3>Movimenti${conto ? ` · ${esc(conto)}` : ''}</h3><span class="hint">${txs.length}</span></div>
         <div class="tx-list">${txs.map((t) => `<div class="tx">
           <span class="tx-main"><span>${fmtDate(t.date)} · ${esc(txDesc(t))}</span>${t.note ? `<span class="hint">${esc(t.note)}</span>` : ''}</span>
-          <span class="tx-amt big-num ${t.type === 'transfer' ? '' : t.type === 'adjust' ? cls(t.amount) : t.type === 'withdrawal' ? 'neg' : 'pos'}">${t.type === 'transfer' ? '⇄ ' + money(t.amount) : t.type === 'adjust' ? signed(t.amount) : (t.type === 'withdrawal' ? '−' : '+') + money(t.amount)}</span>
+          <span class="tx-amt big-num ${t.type === 'transfer' ? '' : t.type === 'adjust' || t.type === 'giro' ? cls(t.amount) : t.type === 'withdrawal' ? 'neg' : 'pos'}">${t.type === 'transfer' ? '⇄ ' + money(t.amount) : t.type === 'adjust' || t.type === 'giro' ? signed(t.amount) : (t.type === 'withdrawal' ? '−' : '+') + money(t.amount)}</span>
           <button class="icon-btn small-x" data-action="del-tx" data-id="${t.id}" aria-label="Elimina movimento del ${fmtDate(t.date)}">✕</button>
         </div>`).join('')}</div></div>` : ''}
     </div>`;
@@ -1824,7 +1871,7 @@ function renderBankroll() {
 // Saldo di un conto (o totale se il nome è vuoto), comprese le puntate in corso.
 function currentBalanceOf(book) {
   if (!book) return balances().balance;
-  return accounts().find((a) => a.name === book)?.balance ?? 0;
+  return accounts().find((a) => CO.stesso(a.name, book))?.balance ?? 0;
 }
 
 // ---------- IMPOSTAZIONI ----------
@@ -1966,7 +2013,7 @@ function listEditor(key) {
 }
 
 function accountsCard() {
-  const list = accounts().filter((a) => Math.abs(a.balance) > 0.004 || a.pending > 0 || a.bets);
+  const list = CO.contiUsati(store.get());
   if (!list.length) return '';
   const unassigned = list.find((a) => a.name === NO_ACCOUNT);
   return `<div class="card">
@@ -2011,6 +2058,12 @@ const actions = {
   'edit-bet'(el) { openBet(el.dataset.id); },
   settle(el) { settleBet(el.dataset.id, el.dataset.status); },
   'more-bets'() { ui.betLimit += 100; render(); },
+  conto(el) {
+    ui.conto = el.dataset.conto;
+    ui.betLimit = 100;
+    try { localStorage.setItem('bankbet.conto', ui.conto); } catch { /* niente */ }
+    render();
+  },
   'home-period'(el) { ui.homePeriod = el.dataset.period; render(); },
   'home-mode'(el) {
     ui.homeMode = el.dataset.mode;
@@ -2024,7 +2077,8 @@ const actions = {
     ui.calMonth = k >= today().slice(0, 7) ? null : k;
     render();
   },
-  'show-pending'() {
+  'show-pending'(el) {
+    if (el.dataset.tutti) actions.conto({ dataset: { conto: '' } }); // l'avviso conta le scommesse di tutti i conti
     ui.betFilter = { q: '', status: 'pending', sport: '', period: '' };
     if (current() === 'bets') render(); else location.hash = 'bets';
   },
