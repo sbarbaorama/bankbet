@@ -99,3 +99,28 @@ test('link: il sistema arriva con partite, pronostici, quote stimate e puntata a
   assert.equal(fromParams(new URLSearchParams({ sis: '[{"e":"A - B","p":[]}]' })).sistema, undefined);
   assert.equal(fromParams(new URLSearchParams({ sis: 'boh' })).sistema, undefined);
 });
+
+test('a coppie: colonne, stato e incasso uguali al conto coppia per coppia', () => {
+  const s = (...stati) => ({ colonna: 0.5, taglia: 2, partite: stati.map((x, k) => p(`P${k} - Q`, e('X', [3, 3.2, 3.4, 3.5][k], x, '1X2'))) });
+  const aperto = s('pending', 'pending', 'pending', 'pending');
+  assert.deepEqual([SIS.colonne(aperto), SIS.spesa(aperto), SIS.descrizione(aperto)], [6, 3, '4 partite · a coppie · 6 colonne']);
+  vicino(SIS.colonnaMigliore(aperto), 0.5 * 3.4 * 3.5);
+  vicino(SIS.incassoMassimo(aperto), 0.5 * (3 * 3.2 + 3 * 3.4 + 3 * 3.5 + 3.2 * 3.4 + 3.2 * 3.5 + 3.4 * 3.5));
+  // un pareggio mancato non chiude niente; tre si'
+  assert.deepEqual([['lost', 'pending', 'pending', 'pending'], ['lost', 'lost', 'won', 'pending'], ['lost', 'lost', 'lost', 'pending'], ['won', 'won', 'lost', 'lost'], ['lost', 'lost', 'lost', 'won'], ['void', 'void', 'void', 'void']]
+    .map((x) => SIS.stato(s(...x))), ['pending', 'pending', 'lost', 'won', 'lost', 'void']);
+  const due = s('won', 'won', 'lost', 'lost'), tre = s('won', 'won', 'won', 'lost');
+  assert.deepEqual([SIS.colonneVinte(due), SIS.colonneVinte(tre)], [1, 3]);
+  vicino(SIS.incasso(due), 4.8);
+  vicino(SIS.incasso(due, true), 4.3);
+  vicino(SIS.incasso(tre), 0.5 * (3 * 3.2 + 3 * 3.4 + 3.2 * 3.4));
+  vicino(SIS.incasso(s('won', 'void', 'lost', 'lost')), 1.5); // annullata = quota 1
+  vicino(C.betProfit({ status: 'won', stake: 3, odds: 9, sistema: due }), 1.8);
+});
+
+test('a coppie dal link: su=2, ignorato se non e\' minore delle partite', () => {
+  const sis = JSON.stringify(['A - B', 'C - D', 'E - F'].map((x) => ({ e: x, p: [{ m: '1X2', s: 'X', o: 3.2 }] })));
+  const leggi = (su) => fromParams(new URLSearchParams({ sis, col: '0.5', ...(su ? { su } : {}) })).sistema;
+  assert.equal(SIS.colonne(leggi('2')), 3);
+  for (const su of ['', '3', '9', 'x']) assert.deepEqual([leggi(su).taglia, SIS.colonne(leggi(su))], [undefined, 1]);
+});
