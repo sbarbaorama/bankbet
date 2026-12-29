@@ -900,7 +900,7 @@ input[readonly] { color: var(--muted); }
 
 /* ---------- Live: le partite delle scommesse in corso ---------- */
 @media (max-width: 479px) { .tabs .lungo { display: none; } }
-.live .spread .hint { display: inline-flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.lv .spread .hint { display: inline-flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
 .lv-kpi { grid-template-columns: 1fr 1fr; }
 .lv-kpi .kpi:last-child { grid-column: 1 / -1; }
 .lv-kpi small { font-family: var(--font); font-weight: 400; }
@@ -923,6 +923,10 @@ input[readonly] { color: var(--muted); }
 .lv-squadre > div { display: flex; justify-content: space-between; gap: 12px; }
 .lv-squadre span { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .lv-squadre div b { font-family: var(--mono); font-size: var(--t-l); font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.lv-squadre .lv-par { display: flex; gap: 8px; margin-left: auto; font-style: normal; font-family: var(--mono); font-size: var(--t-s); line-height: 1.6; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lv-squadre .lv-par span { min-width: 2ch; font-weight: 400; text-align: right; }
+.lv-squadre .lv-par .su { color: var(--text); }
+.lv-squadre .lv-par .ora { color: var(--accent); }
 .lv-squadre small, .lv-squadre p { display: block; margin: 0; font-size: var(--t-s); color: var(--muted); }
 .lv-squadre p { margin-top: 4px; }
 .lv-squadre .rosso { display: inline-block; width: 7px; height: 10px; margin-right: 4px; border-radius: 1px; background: var(--neg); }

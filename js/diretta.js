@@ -1,9 +1,13 @@
 // Partite in diretta e come stanno andando le scommesse. Funzioni pure, usate da js/live.js.
 //
-// Fonti: ESPN (calcio e NBA, letta dal browser senza chiave: punteggio, minuto, corner, marcatori) e live.json, che la VM
-// scrive ogni 5 minuti (betting_max/core/live.py) e copre campionati che ESPN non ha. Tutte diventano "partite":
+// Fonti: ESPN (calcio e NBA, letta dal browser senza chiave: punteggio, minuto, corner, marcatori), live.json, che la VM
+// scrive ogni 5 minuti (betting_max/core/live.py) e copre campionati che ESPN non ha, e live_volley.json per la pallavolo
+// (betting_max/volleybet/live.py, ogni 5 minuti). Tutte diventano "partite":
 //   { id, sport, casa, osp, comp, inizio: ms, fase: 'pre'|'gioco'|'fine'|'stop', momento, punti: [casa, osp], corner, tempo: gol del 1° tempo,
 //     primo: true finche' il primo tempo non e' finito, novanta: false se dopo i supplementari non si conosce il punteggio al 90', eventi, fonte }
+// Nella pallavolo punti = set vinti e parziali = punti di ogni set, l'ultimo e' quello in corso.
+//
+// Lo stesso file, con sistema.js, calc.js e live.js, sta in pronos_code/js/bankbet/: si cambia qui e si ricopia la'.
 import * as SIS from './sistema.js';
 import { legsStatus, isSettled, standardPayout } from './calc.js';
 
@@ -57,6 +61,8 @@ export const inizioMs = giornoMs;
 export function trova(partite, { evento, sport = '', data = '', quando = '', ref = '', giorni = 1 }) {
   const espn = /^bb:espn-(\d+)$/.exec(ref);
   if (espn) return partite.find((p) => p.id === `espn:${espn[1]}`) || null;
+  const volley = /^vb:(\w+)$/.exec(ref);
+  if (volley) return partite.find((p) => p.id === `vb:${volley[1]}`) || null;
   const nomi = squadre(evento);
   if (!nomi) return null;
   const ora = /\d\d:\d\d/.test(quando) ? giornoMs(quando) : NaN, da = giornoMs(data || quando);
@@ -150,6 +156,85 @@ export function daVm(doc, ora = Date.now()) {
   });
 }
 
+// ---------- live_volley.json della VM ----------
+const SET = ['First', 'Second', 'Third', 'Fourth', 'Fifth'];
+export function daVolley(doc, ora = Date.now()) {
+  const minuti = Math.max(10, 3 * (+doc?.ogni || 0)); // la VM puo' leggere piu' di rado, per far bastare le chiamate
+  return (doc?.partite || []).flatMap((v) => {
+    const nomi = String(v.partita || '').split(' - '), inizio = giornoMs(v.quando);
+    if (nomi.length < 2 || !Number.isFinite(inizio)) return [];
+    const n = SET.findIndex((x) => v.stato === `${x} set`), fine = v.stato === 'Finished', punti = v.set ? [...v.set] : null, parziali = v.punti || [];
+    // col golden set i parziali non tornano: non si giudica niente
+    const torna = !fine || (punti && Math.max(...punti) === 3 && parziali.length === punti[0] + punti[1]);
+    const letta = giornoMs(`${String(doc.aggiornato).slice(0, 10)} ${v.letta}`), gioco = n >= 0;
+    return [{
+      id: `vb:${v.id}`, sport: 'Pallavolo', casa: nomi[0], osp: nomi.slice(1).join(' - '), comp: '', inizio, fase: fine ? 'fine' : gioco ? 'gioco' : 'stop',
+      momento: gioco ? `${n + 1}° set` : { Finished: 'finita', Postponed: 'rinviata', Cancelled: 'annullata', Abandoned: 'interrotta', Interrupted: 'sospesa', Awarded: 'a tavolino' }[v.stato] || 'da controllare',
+      punti, parziali, corner: null, tempo: null, primo: false, novanta: torna, eventi: [], fonte: 'vm', letta: v.letta || '', vecchia: gioco && ora - letta > minuti * 6e4,
+    }];
+  });
+}
+
+// Il pronostico di pallavolo come regola: { punti: linea, over } per i punti totali, oppure (set casa, set ospite) -> esito a partita finita.
+// Gli stessi mercati di betting_max/volleybet/risultati.py.
+function regolaVolley({ market, selection }, [casa, osp]) {
+  const s = String(selection ?? '').replace(',', '.').trim(), m = norm(market);
+  const es = /^([0-3])\s*[-:]\s*([0-3])$/.exec(s);
+  if (es) return !m || /esatto|risultato|set/.test(m) ? (a, b) => dice(a === +es[1] && b === +es[2]) : null;
+  const ou = /\b(over|under)\s*(\d+(?:\.\d+)?)/i.exec(s);
+  if (ou) {
+    const linea = +ou[2], over = /over/i.test(ou[1]);
+    return /punt/i.test(`${m} ${s}`) || linea >= 6 ? { punti: linea, over } : (a, b) => (a + b === linea ? 'void' : dice(a + b > linea === over));
+  }
+  const lato = (x) => {
+    const n = norm(x), c = norm(casa), o = norm(osp);
+    return n === c || ['1', 'casa'].includes(n) ? 1 : n === o || ['2', 'ospite', 'trasferta'].includes(n) ? -1 : n.startsWith(`${c} `) ? 1 : n.startsWith(`${o} `) ? -1 : 0;
+  };
+  const h = /^(.*?)\s*([+-]\d+(?:\.\d+)?)\s*(set)?$/i.exec(s);
+  if (h && (/handicap/.test(m) || h[3])) {
+    const l = lato(h[1]);
+    return l ? (a, b) => { const v = l * (a - b) + +h[2]; return v === 0 ? 'void' : dice(v > 0); } : null;
+  }
+  const l = /^(|testa a testa|vincente|vincente partita|1x2|12|moneyline)$/.test(m) ? lato(s) : 0;
+  return l ? (a, b) => dice((a > b) === (l > 0)) : null;
+}
+
+const quantiSet = (n, chi) => `${n} set${chi ? ` di ${chi}` : ''}`;
+// Come sta andando: "per ora" = se chi e' avanti (nei set, poi nei punti del set in corso) vincesse i set che restano.
+function andamentoVolley(pick, nomi, p) {
+  const fermo = (stato, serve = '') => ({ stato, certo: false, serve }), fine = p.fase === 'fine', [i, j] = p.punti;
+  const regola = regolaVolley(pick, nomi);
+  if (!regola) return fermo('ignoto');
+  if (typeof regola !== 'function') {
+    const tot = p.parziali.flat().reduce((a, x) => a + x, 0), { punti: linea, over } = regola;
+    if (tot > linea) return { stato: dice(over), certo: true, serve: '' };
+    if (fine) return { stato: tot === linea ? 'void' : dice(!over), certo: true, serve: '' };
+    const n = Math.floor(linea - tot) + 1;
+    return over ? fermo('no', n === 1 ? 'manca 1 punto' : `mancano ${n} punti`) : fermo('si', `regge altri ${n - 1} punti`);
+  }
+  if (fine) return { stato: regola(i, j), certo: true, serve: '' };
+  // tutte le strade fino alla fine: [set di casa, set ospite] ancora da vincere, per ogni esito
+  const finali = [];
+  for (let a = i; a <= 3; a++) finali.push(...(a === 3 ? [0, 1, 2].filter((b) => b >= j).map((b) => [3, b]) : j <= 3 ? [[a, 3]] : []));
+  const esiti = new Set(finali.map(([a, b]) => regola(a, b)));
+  if (esiti.size === 1) return { stato: [...esiti][0], certo: true, serve: '' };
+  // certo appena nessuna strada lo cambia: quanti set mancano perche' lo diventi
+  const deciso = (a, b, v) => (a === 3 || b === 3 ? regola(a, b) === v : finali.filter(([x, y]) => x >= a && y >= b).every(([x, y]) => regola(x, y) === v));
+  const strada = (v) => {
+    for (let n = 1; n <= 5; n++) {
+      const vie = [];
+      for (let x = 0; x <= n; x++) if (i + x <= 3 && j + n - x <= 3 && !(i + x === 3 && j + n - x === 3) && deciso(i + x, j + n - x, v)) vie.push(x);
+      if (vie.length) return [n, vie.length > 1 ? quantiSet(n) : vie[0] === 0 || vie[0] === n ? quantiSet(n, nomi[vie[0] ? 0 : 1]) : `${quantiSet(vie[0], nomi[0])} e ${n - vie[0]} di ${nomi[1]}`];
+    }
+    return null;
+  };
+  const [x, y] = p.parziali[i + j] || [0, 0], avanti = Math.sign(i - j) || Math.sign(x - y);
+  const verso = (v) => { const t = strada(v); return !t ? '' : v === 'won' ? `${t[0] === 1 ? 'serve' : 'servono'} ${t[1]}` : `cade con ${t[1]}`; };
+  if (!avanti) return fermo('bilico', verso('won'));
+  const v = avanti > 0 ? regola(3, j) : regola(i, 3);
+  return v === 'won' ? fermo('si', verso('lost')) : v === 'void' ? fermo('pari', verso('won')) : fermo('no', verso('won'));
+}
+
 // ---------- un pronostico ----------
 const chiuso = (s) => s && s !== 'pending';
 const dice = (x) => (x ? 'won' : 'lost');
@@ -187,7 +272,7 @@ export function decidi({ market, selection }, sport, [casa, osp], { punti: [i, j
 
 const cosa = (pick) => (norm(pick.market) === 'corner' || /corner/i.test(pick.selection) ? 'corner' : norm(pick.market) === 'primo tempo' || /\b1t$/i.test(pick.selection) ? 'tempo' : 'gol');
 
-// Come sta andando un pronostico: { stato, certo, serve }. stato: won, lost, void (certi), si, no (con il risultato di adesso), attesa (non iniziata),
+// Come sta andando un pronostico: { stato, certo, serve }. stato: won, lost, void (certi), si, no (con il risultato di adesso), bilico (pallavolo in parita'), attesa (non iniziata),
 // stop (rinviata o sospesa), ignoto (da qui non si puo' dire).
 export function andamento(pick, evento, sport, p) {
   if (chiuso(pick.status)) return { stato: pick.status, certo: true, serve: '' };
@@ -195,6 +280,7 @@ export function andamento(pick, evento, sport, p) {
   if (!p || p.fase === 'pre') return fermo('attesa');
   if (p.fase === 'stop') return fermo('stop');
   if (!p.punti || !p.novanta) return fermo('ignoto');
+  if (p.sport === 'Pallavolo') return andamentoVolley(pick, squadre(evento) || [p.casa, p.osp], p);
   const nomi = squadre(evento) || [p.casa, p.osp], sp = p.sport, che = sp === 'Calcio' ? cosa(pick) : 'gol';
   const [i, j] = p.punti, tempo = p.primo ? [i, j] : p.tempo;
   const r = { punti: [i, j], corner: p.corner, tempo };
@@ -231,7 +317,7 @@ export function gambe(b) {
   return [{ evento: b.event, quando: '', ref: b.ref || '', picks: [{ market: b.market, selection: b.selection, odds: b.odds, status: b.status }] }];
 }
 
-const ADESSO = { si: 'won', no: 'lost', pari: 'void', attesa: 'pending', stop: 'pending', ignoto: 'pending' };
+const ADESSO = { si: 'won', no: 'lost', pari: 'void', bilico: 'pending', attesa: 'pending', stop: 'pending', ignoto: 'pending' };
 
 // { bet, gambe: [{ evento, partita, quando, picks: [{ pick, live }] }], stato, incasso }.
 // stato: won, lost, void (gia' decisa), si, no (se finisse adesso), corso (qualcosa deve ancora iniziare, per ora regge), attesa.
@@ -258,7 +344,7 @@ export function valuta(b, partite, dallaVm = [], orario = () => '') {
   };
   const certo = con(false);
   if (certo.stato !== 'pending') return { bet: b, gambe: lista, ...certo };
-  const ora = con(true), iniziata = lista.some((g) => g.picks.some(({ live }) => live.certo || ['si', 'no', 'pari'].includes(live.stato)));
+  const ora = con(true), iniziata = lista.some((g) => g.picks.some(({ live }) => live.certo || ['si', 'no', 'pari', 'bilico'].includes(live.stato)));
   if (ora.stato === 'pending') return { bet: b, gambe: lista, stato: iniziata ? 'corso' : 'attesa', incasso: null };
   return { bet: b, gambe: lista, stato: ora.stato === 'lost' ? 'no' : 'si', incasso: ora.incasso };
 }
@@ -280,8 +366,8 @@ export function perPartita(valutate) {
     const e = m.get(k);
     for (const { pick, live } of g.picks) {
       const c = `${norm(pick.market)}|${norm(String(pick.selection).replace(/[.,]/g, 'p'))}`, x = e.picks.get(c);
-      if (!x) e.picks.set(c, { pick, live, bets: new Set([v.bet.id]) });
-      else { x.bets.add(v.bet.id); if (live.certo && !x.live.certo) x.live = live; }
+      if (!x) e.picks.set(c, { pick, live, bets: new Set([v.bet.id]), prova: !!v.bet.prova });
+      else { x.bets.add(v.bet.id); x.prova &&= !!v.bet.prova; if (live.certo && !x.live.certo) x.live = live; }
     }
   }
   const peso = (e) => (e.partita?.fase === 'gioco' ? 0 : !e.partita || e.partita.fase === 'pre' ? ([...e.picks.values()].every((x) => x.live.certo) ? 3 : 1) : e.partita.fase === 'stop' ? 2 : 3);

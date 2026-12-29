@@ -2513,9 +2513,18 @@ SGN.init({
   rerender: () => { if (current() === 'signals') render(); }, isActive: () => current() === 'signals',
   setNavDot: (on) => $('#tabs a[data-view="signals"]')?.classList.toggle('has-new', on),
 });
+const fileLive = {}; // i file della VM gia' letti, con l'ETag: se non cambiano GitHub risponde 304
 LV.init({
   esc, money, fmtOdds, contoSeg, statuses: C.STATUSES, orario: SGN.orario,
   getBets: () => { const d = viewData(); return d.bets.filter((b) => !d.deleted?.[b.id]); },
+  chiusura: "Qui niente viene salvato: l'esito di ogni schedina lo chiude la VM, o tu da Schedine.",
+  leggiFile: async (nome) => {
+    const cfg = sync.getConfig(), prima = fileLive[nome];
+    if (!sync.isConfigured(cfg)) return undefined;
+    const r = await sync.fetchFile(cfg, nome, prima?.etag || null);
+    if (!r.same) fileLive[nome] = { data: r.missing ? null : r.data, etag: r.etag };
+    return fileLive[nome].data;
+  },
   rerender: () => { if (current() === 'live' && !dialog.open) render(); }, isActive: () => current() === 'live',
 });
 LAB.init({
