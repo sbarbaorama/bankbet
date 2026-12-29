@@ -30,7 +30,8 @@ Web app (PWA) per registrare scommesse e gestire il bankroll. Funziona su PC e s
   
   Con la scheda aperta si ricontrolla ogni minuto (GitHub risponde "non cambiato" finché la VM non pubblica). Un pallino sulla scheda segnala un segnale TotalCorner nuovo.
 - **Live** (scheda in basso, `js/live.js` e `js/diretta.js`): le partite delle scommesse in corso con punteggio, minuto, marcatori e corner, ognuna una volta sola anche se sta in più schedine, e per ogni pronostico se è già preso, perso, o come starebbe se finisse adesso e quanti gol mancano. Accanto, le schedine con l'incasso «se finisse adesso». Si aggiorna ogni 20 secondi con la scheda aperta.
-  - Calcio e NBA vengono da ESPN, letto dal browser (pubblico, senza chiave, non documentato: potrebbe cambiare); i campionati che ESPN non ha da `live.json`, scritto dalla VM ogni 5 minuti. La pallavolo non ha la diretta.
+  - Calcio e NBA vengono da ESPN, letto dal browser (pubblico, senza chiave, non documentato: potrebbe cambiare); i campionati che ESPN non ha da `live.json`, scritto dalla VM ogni 5 minuti. La pallavolo (set e punti di ogni set) viene da `live_volley.json`, che la VM scrive ogni 2 minuti mentre gioca una partita scommessa.
+  - `js/diretta.js`, `js/live.js`, `js/calc.js` e `js/sistema.js` sono copiati uguali in `pronos_code/js/bankbet/` per la stessa scheda di Pronos: dopo una modifica vanno ricopiati là.
   - Le partite si riconoscono da nomi delle squadre, giorno e orario. Se due vanno bene allo stesso modo non se ne sceglie nessuna.
   - Legge soltanto: gli esiti li chiudono la VM o l'utente.
 - **Strumenti** (in Impostazioni): calcolatore Kelly, margine del bookmaker e quote eque, valore atteso (EV), surebet/dutching.

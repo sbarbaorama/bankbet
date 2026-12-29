@@ -1,14 +1,14 @@
 // Scheda Live: le partite delle scommesse in corso, con punteggio, minuto e come sta andando ogni pronostico (js/diretta.js).
 // Legge soltanto: gli esiti li chiudono la VM (ogni ora) o l'utente. Si aggiorna ogni 20 secondi con la scheda aperta.
-import * as sync from './sync.js';
+// Lo stesso file sta in pronos_code/js/bankbet/: tutto quello che cambia fra le due app arriva da init().
 import * as D from './diretta.js';
 
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const OGNI = 20000, LENTO = 120000, VM_OGNI = 60000;
-let deps = null;                 // { esc, money, fmtOdds, getBets, orario, rerender, isActive, statuses, conto }
+let deps = null;                 // { esc, money, fmtOdds, getBets, orario, rerender, isActive, statuses, contoSeg, leggiFile, chiusura }
 let timer = null, corre = false;
 const fonti = new Map();         // chiave -> { partite, letto, errore }
-let vm = { doc: null, etag: null, letto: 0 };
+const vm = { 'live.json': { doc: null, letto: 0 }, 'live_volley.json': { doc: null, letto: 0 } };
 let ultimo = 0, visti = new Map(), nuovi = new Map();
 export const ui = { vista: 'partite' };
 
@@ -38,12 +38,13 @@ async function leggiEspn({ sport, percorso, giorno, ogni }) {
   } catch { fonti.set(k, { partite: prima?.partite || [], letto: prima?.letto || 0, errore: true }); }
 }
 
-async function leggiVm() {
-  const cfg = sync.getConfig();
-  if (!sync.isConfigured(cfg) || Date.now() - vm.letto < VM_OGNI - 5000) return;
+// I file della VM si rileggono una volta al minuto; leggiFile torna undefined se non si puo' leggere.
+async function leggiVm(nome) {
+  const f = vm[nome];
+  if (Date.now() - f.letto < VM_OGNI - 5000) return;
   try {
-    const r = await sync.fetchFile(cfg, 'live.json', vm.doc ? vm.etag : null);
-    vm = { doc: r.same ? vm.doc : r.missing ? null : r.data, etag: r.same ? vm.etag : r.etag, letto: Date.now() };
+    const doc = await deps.leggiFile(nome);
+    if (doc !== undefined) vm[nome] = { doc, letto: Date.now() };
   } catch { /* al prossimo giro: restano i dati di prima */ }
 }
 
@@ -55,7 +56,7 @@ const partite = () => {
 
 // Tutte le scommesse da mostrare. Prima ESPN; per le partite che non ha, i risultati della VM.
 export function calcola(bets = deps.getBets(), adesso = new Date()) {
-  const espn = partite(), dallaVm = D.daVm(vm.doc, adesso.getTime());
+  const espn = partite(), dallaVm = [...D.daVm(vm['live.json'].doc, adesso.getTime()), ...D.daVolley(vm['live_volley.json'].doc, adesso.getTime())];
   return D.daSeguire(bets, adesso).map(({ b, domani }) => ({ v: D.valuta(b, espn, dallaVm, deps.orario), domani }))
     .filter(({ v, domani }) => !domani || v.gambe.some((g) => g.partita)).map(({ v }) => v);
 }
@@ -65,7 +66,7 @@ export async function aggiorna() {
   corre = true;
   try {
     const adesso = new Date(), bets = D.daSeguire(deps.getBets(), adesso).map(({ b }) => b);
-    if (bets.length) await Promise.all([...daLeggere(bets, adesso).map(leggiEspn), leggiVm()]);
+    if (bets.length) await Promise.all([...daLeggere(bets, adesso).map(leggiEspn), leggiVm('live.json'), bets.some((b) => /volo|volley|misto/i.test(b.sport || '')) && leggiVm('live_volley.json')]);
     ultimo = Date.now();
     segnaNovita();
   } finally { corre = false; }
@@ -99,7 +100,7 @@ export function onHide() { clearInterval(timer); timer = null; }
 document.addEventListener('visibilitychange', () => { if (timer && document.visibilityState === 'visible') aggiorna(); });
 
 // ---------- disegno ----------
-const PICK = { won: ['✓', 'presa'], lost: ['✕', 'persa'], void: ['↺', 'rimborsata'], si: ['●', 'per ora sì'], no: ['●', 'per ora no'], pari: ['●', 'per ora rimborso'], attesa: ['○', 'da giocare'], stop: ['!', 'ferma'], ignoto: ['?', 'da controllare'] };
+const PICK = { won: ['✓', 'presa'], lost: ['✕', 'persa'], void: ['↺', 'rimborsata'], si: ['●', 'per ora sì'], no: ['●', 'per ora no'], pari: ['●', 'per ora rimborso'], bilico: ['●', 'in equilibrio'], attesa: ['○', 'da giocare'], stop: ['!', 'ferma'], ignoto: ['?', 'da controllare'] };
 const BET = { won: ['won', 'Vinta'], lost: ['lost', 'Persa'], void: ['void', 'Rimborsata'], si: ['si', 'Per ora vinta'], no: ['no', 'Per ora persa'], corso: ['pending', 'In gioco'], attesa: ['void', 'Da giocare'] };
 const ora = (ms) => new Date(ms).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 const quando = (ms) => {
@@ -126,18 +127,20 @@ function cartaPartita(e) {
   const punti = p?.finale || p?.punti;
   const eventi = (lato) => (p?.eventi || []).filter((x) => x.lato === lato).map((x) => `${x.rosso ? '<i class="rosso" title="Espulsione"></i>' : ''}${esc([x.nome, x.min].filter(Boolean).join(' '))}${x.nota ? ` (${x.nota})` : ''}`).join(', ');
   const [ec, eo] = [eventi(0), eventi(1)];
+  // pallavolo: i punti di ogni set accanto ai set vinti, l'ultimo e' quello che si gioca
+  const parziali = (lato) => (p?.parziali?.length ? `<i class="lv-par">${p.parziali.map((x, k) => `<span class="${gioco && k === p.parziali.length - 1 ? 'ora' : x[lato] > x[1 - lato] ? 'su' : ''}">${x[lato]}</span>`).join('')}</i>` : '');
   const note = [
     p?.corner != null && p.fase !== 'pre' ? `${p.corner} corner` : '',
     p?.finale && p.novanta ? `al 90': ${p.punti.join('-')}` : '',
     p && !p.novanta ? 'andata ai supplementari: controlla il risultato al 90\'' : '',
     p?.fonte === 'vm' && gioco ? (p.vecchia ? `ultimo dato delle ${p.letta}` : `dalla VM, letto alle ${p.letta}`) : '',
-    p ? '' : /pallavolo|volley/i.test(e.sport || '') ? 'la pallavolo non ha la diretta: l\'esito arriva dalla VM' : !Number.isFinite(e.inizio) ? 'partita non trovata: controlla i nomi delle squadre' : e.inizio < Date.now() ? 'diretta non trovata: l\'esito arriva dalla VM' : '',
+    p ? '' : /pallavolo|volley/i.test(e.sport || '') ? (e.inizio < Date.now() ? 'la VM non ha ancora letto i punti' : 'i punti arrivano dalla VM quando la partita inizia') : !Number.isFinite(e.inizio) ? 'partita non trovata: controlla i nomi delle squadre' : e.inizio < Date.now() ? 'diretta non trovata: l\'esito arriva dalla VM' : '',
   ].filter(Boolean);
   return `<article class="lv-match ${gioco ? 'gioco' : ''} ${nuovi.has(p?.id) ? 'gol' : ''}">
     <div class="lv-stato"><b>${esc(stato || '–')}</b>${nuovi.has(p?.id) ? '<span class="lv-gol">GOL</span>' : ''}</div>
     <div class="lv-squadre">
-      <div><span>${esc(nomi[0])}</span><b>${punti ? punti[0] : ''}</b></div>${ec ? `<small>${ec}</small>` : ''}
-      <div><span>${esc(nomi[1])}</span><b>${punti ? punti[1] : ''}</b></div>${eo ? `<small>${eo}</small>` : ''}
+      <div><span>${esc(nomi[0])}</span>${parziali(0)}<b>${punti ? punti[0] : ''}</b></div>${ec ? `<small>${ec}</small>` : ''}
+      <div><span>${esc(nomi[1])}</span>${parziali(1)}<b>${punti ? punti[1] : ''}</b></div>${eo ? `<small>${eo}</small>` : ''}
       ${note.length ? `<p>${esc(note.join(' · '))}</p>` : ''}
     </div>
     <ul class="lv-picks">${e.picks.map(rigaPick).join('')}</ul>
@@ -148,7 +151,7 @@ function cartaBet(v) {
   const { esc, money } = deps, b = v.bet, [classe, testo] = BET[v.stato] || ['pending', deps.statuses[v.stato] || 'In corso'];
   const multipla = b.sistema || b.legs?.length;
   const righe = v.gambe.map((g) => {
-    const p = g.partita, punti = p?.punti ? ` <b>${p.punti.join('-')}</b>` : '';
+    const p = g.partita, corso = p?.fase === 'gioco' && p.parziali?.at(-1), punti = p?.punti ? ` <b>${p.punti.join('-')}${corso ? ` (${corso.join('-')})` : ''}</b>` : '';
     return `<li><span class="lv-ev">${esc(g.evento)}${punti}${p?.fase === 'gioco' ? ` <em>${esc(p.momento)}</em>` : ''}</span><span class="lv-seg">${g.picks.map(({ pick, live }) => `<span class="${live.stato}" title="${PICK[live.stato]?.[1] || ''}"><span aria-hidden="true">${PICK[live.stato]?.[0] || '○'}</span> ${esc(nomePick(pick))}</span>`).join('')}</span></li>`;
   }).join('');
   const soldi = v.incasso != null && ['si', 'no'].includes(v.stato) ? `Se finisse adesso <b>${money(v.incasso)}</b>` : v.stato === 'won' && v.incasso != null ? `Incasso <b>${money(v.incasso)}</b>` : '';
@@ -171,7 +174,7 @@ export function render(view) {
   const ordine = { no: 0, si: 1, corso: 2, attesa: 3 };
   const aperte = attive.filter((v) => !['won', 'lost', 'void'].includes(v.stato)).sort((a, b) => ordine[a.stato] - ordine[b.stato]);
   const decise = lista.filter((v) => !aperte.includes(v));
-  view.innerHTML = `<div class="stack live">
+  view.innerHTML = `<div class="stack lv">
     <div class="spread"><h1>Le tue partite in diretta</h1><span class="hint" role="status">${errore ? 'Risultati non raggiungibili, riprovo' : quandoLetto} <button type="button" class="btn small" data-action="live-aggiorna">Aggiorna</button></span></div>
     ${deps.contoSeg()}
     ${lista.length ? `<div class="kpis lv-kpi">
@@ -184,7 +187,7 @@ export function render(view) {
       <div class="lv-partite stack">${gruppo('In gioco', eventi.filter((e) => e.peso === 0), cartaPartita)}${gruppo('Da giocare', eventi.filter((e) => e.peso === 1), cartaPartita)}${gruppo('Rinviate o sospese', eventi.filter((e) => e.peso === 2), cartaPartita)}${gruppo('Finite', eventi.filter((e) => e.peso === 3), cartaPartita)}</div>
       <div class="lv-schedine stack">${gruppo('Schedine aperte', aperte, cartaBet)}${gruppo('Schedine decise', decise, cartaBet)}</div>
     </div>
-    <p class="hint">Qui niente viene salvato: l'esito di ogni schedina lo chiude la VM, o tu da Schedine.</p>`
+    <p class="hint">${deps.chiusura}</p>`
     : '<div class="empty">Nessuna scommessa in corso per oggi. Quando ne registri una, qui trovi la partita con il punteggio e come sta andando il tuo pronostico.</div>'}
   </div>`;
 }

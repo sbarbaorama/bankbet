@@ -94,3 +94,32 @@ test('daSeguire e perPartita: la stessa partita una volta sola', () => {
   const p = D.perPartita(v);
   assert.deepEqual(p.map((e) => [e.evento, e.peso, e.picks.map((x) => x.bets.size)]), [['Inter - Milan', 0, [2, 1]], ['Napoli - Torino', 1, [1]]]);
 });
+
+const vb = (stato, set, punti, extra = {}) => D.daVolley({ aggiornato: '2026-12-29 20:00', ogni: 2, partite: [{ id: '10', quando: '2026-12-29 19:00', partita: 'Modena - Trento', stato, set, punti, letta: '20:00', ...extra }] }, new Date(2026, 11, 29, 20, 5).getTime())[0];
+test('pallavolo: set, handicap, totali e risultato esatto', () => {
+  const v = (selection, p, market = '') => { const a = D.andamento({ market, selection }, 'Modena - Trento', 'Pallavolo', p); return [a.stato, a.serve].filter(Boolean).join(' | '); };
+  const p = vb('Second set', [1, 0], [[25, 20], [9, 11]]);
+  assert.deepEqual([p.momento, p.fase, p.vecchia, p.punti], ['2° set', 'gioco', false, [1, 0]]);
+  assert.equal(v('Modena', p, 'Testa a testa'), 'si | cade con 3 set di Trento'); assert.equal(v('Trento', p, 'Testa a testa'), 'no | servono 3 set di Trento');
+  assert.equal(v('Modena -1.5 set', p, 'Handicap set'), 'si | cade con 2 set di Trento'); assert.equal(v('Trento +1.5 set', p, 'Handicap set'), 'no | servono 2 set di Trento');
+  assert.equal(v('Trento -1.5 set', p, 'Handicap set'), 'no | servono 3 set di Trento');
+  assert.equal(v('Over 3.5 set', p, 'Totale set'), 'no | serve 1 set di Trento'); assert.equal(v('Under 3.5 set', p, 'Totale set'), 'si | cade con 1 set di Trento');
+  assert.equal(v('3-0', p, 'Risultato esatto'), 'si | cade con 1 set di Trento'); assert.equal(v('0-3', p, 'Risultato esatto'), 'lost'); assert.equal(v('3-1', p, 'Risultato esatto'), 'no | servono 2 set di Modena e 1 di Trento');
+  assert.equal(v('Over 180.5', p, 'Totale punti'), 'no | mancano 116 punti'); assert.equal(v('Under 180.5 punti', p), 'si | regge altri 115 punti'); assert.equal(v('Over 60.5', p, 'Totale punti'), 'won');
+  assert.equal(v('Primo set Modena', p, 'Primo set'), 'ignoto');
+  // in parita' decide il set in corso; se anche quello e' pari non si dice
+  assert.equal(v('Modena', vb('Third set', [1, 1], [[25, 20], [20, 25], [8, 6]])), 'si | cade con 2 set di Trento'); assert.equal(v('Modena', vb('First set', [0, 0], [[4, 4]])), 'bilico | servono 3 set di Modena');
+  assert.equal(v('Over 3.5 set', vb('Third set', [1, 1], [[25, 20], [20, 25], [0, 0]])), 'won');
+  const fine = vb('Finished', [3, 1], [[25, 20], [20, 25], [25, 10], [25, 22]]);
+  assert.equal(v('3-1', fine), 'won'); assert.equal(v('Over 172.5', fine, 'Totale punti'), 'lost'); assert.equal(v('Modena -1.5 set', fine), 'won');
+  assert.equal(v('Modena', vb('Finished', [3, 2], [[25, 20]])), 'ignoto'); assert.equal(v('Modena', vb('Postponed', null, [])), 'stop');
+  assert.equal(vb('First set', [0, 0], [[4, 4]], { letta: '19:40' }).vecchia, true);
+});
+
+test('pallavolo in una schedina: riferimento, incasso e parita\'', () => {
+  const b = { id: 'b', date: '2026-12-29', sport: 'Pallavolo', status: 'pending', event: 'Modena - Trento', ref: 'vb:10', market: 'Testa a testa', selection: 'Modena', odds: 1.5, stake: 10 };
+  const v = D.valuta(b, [], [vb('Second set', [1, 0], [[25, 20], [9, 11]])]);
+  assert.deepEqual([v.stato, v.incasso], ['si', 15]);
+  assert.equal(D.valuta({ ...b, ref: '' }, [], [vb('First set', [0, 0], [[4, 4]])]).stato, 'corso');
+  assert.equal(D.valuta({ ...b, ref: 'vb:99' }, [], [vb('First set', [0, 0], [[4, 4]])]).stato, 'attesa');
+});
