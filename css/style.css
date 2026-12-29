@@ -152,7 +152,7 @@ body.on-home .balance { display: none; }
 /* ---------- Navigazione: barra in basso su telefono, colonna su desktop ---------- */
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   height: calc(var(--nav-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--bg); border-top: 1px solid var(--border);
@@ -897,3 +897,62 @@ input[readonly] { color: var(--muted); }
 .sis-list i { font-style: normal; font-family: var(--mono); color: var(--muted); }
 .sis-list .won { color: var(--pos); }
 .sis-list .lost { color: var(--muted); text-decoration: line-through; }
+
+/* ---------- Live: le partite delle scommesse in corso ---------- */
+@media (max-width: 479px) { .tabs .lungo { display: none; } }
+.live .spread .hint { display: inline-flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.lv-kpi { grid-template-columns: 1fr 1fr; }
+.lv-kpi .kpi:last-child { grid-column: 1 / -1; }
+.lv-kpi small { font-family: var(--font); font-weight: 400; }
+.lv-cols { display: grid; gap: 16px; align-items: start; }
+.lv-cols > .stack { gap: 16px; min-width: 0; }
+.lv-vista { display: grid; grid-template-columns: 1fr 1fr; }
+.lv-cols[data-vista="partite"] .lv-schedine, .lv-cols[data-vista="schedine"] .lv-partite { display: none; }
+@media (min-width: 600px) { .lv-kpi { grid-template-columns: repeat(3, 1fr); } .lv-kpi .kpi:last-child { grid-column: auto; } }
+@media (min-width: 1100px) {
+  .lv-vista { display: none; }
+  .lv-cols { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .lv-cols[data-vista] > .stack { display: flex; }
+}
+.lv-match { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 2px 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.lv-match.gol { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.lv-stato { font-size: var(--t-s); color: var(--muted); }
+.lv-stato b { display: block; font-family: var(--mono); font-weight: 500; line-height: 1.6; }
+.lv-match.gioco .lv-stato b { color: var(--accent); }
+.lv-gol { display: inline-block; margin-top: 2px; padding: 0 6px; border-radius: 3px; background: var(--accent); color: var(--accent-text); font-weight: 600; }
+.lv-squadre > div { display: flex; justify-content: space-between; gap: 12px; }
+.lv-squadre span { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.lv-squadre div b { font-family: var(--mono); font-size: var(--t-l); font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.lv-squadre small, .lv-squadre p { display: block; margin: 0; font-size: var(--t-s); color: var(--muted); }
+.lv-squadre p { margin-top: 4px; }
+.lv-squadre .rosso { display: inline-block; width: 7px; height: 10px; margin-right: 4px; border-radius: 1px; background: var(--neg); }
+.lv-picks { grid-column: 1 / -1; list-style: none; margin: 8px 0 0; padding: 0; border-top: 1px solid var(--grid); }
+.lv-pick { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; padding: 7px 0 0; align-items: baseline; }
+.lv-pick .nome { font-weight: 500; overflow-wrap: anywhere; }
+.lv-pick i { font-style: normal; font-family: var(--mono); font-size: var(--t-s); font-weight: 400; color: var(--muted); }
+.lv-pick .come { text-align: right; font-size: var(--t-s); font-weight: 500; }
+.lv-pick .come small { display: block; font-weight: 400; color: var(--muted); }
+.lv-pick .segno, .lv-pick .come { color: var(--muted); }
+.lv-pick.won .segno, .lv-pick.won .come, .lv-pick.si .segno, .lv-pick.si .come, .lv-seg .won, .lv-seg .si { color: var(--pos); }
+.lv-pick.lost .segno, .lv-pick.lost .come, .lv-seg .lost { color: var(--neg); }
+.lv-pick.no .segno, .lv-pick.no .come, .lv-pick.stop .segno, .lv-pick.stop .come, .lv-seg .no, .lv-seg .stop { color: var(--warn); }
+@media (min-width: 700px) {
+  .lv-match { grid-template-columns: 70px minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; }
+  .lv-picks { grid-column: auto; margin: 0; padding-left: 16px; border-top: 0; border-left: 1px solid var(--grid); }
+  .lv-pick:first-child { padding-top: 0; }
+}
+.on-live .fab { display: none; } /* coprirebbe l'andamento dei pronostici */
+.lv-bet { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; cursor: pointer; }
+.lv-bet:hover { border-color: var(--border-2); }
+.lv-bet header, .lv-bet footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 14px; font-size: var(--t-s); color: var(--muted); }
+.lv-bet header { background: var(--surface-3); border-bottom: 1px dashed var(--border); }
+.lv-bet header .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.lv-bet header .chip.si { color: var(--pos); }
+.lv-bet header .chip.no { color: var(--warn); }
+.lv-bet footer { flex-wrap: wrap; padding: 0 14px 10px; }
+.lv-bet footer b { font-family: var(--mono); font-weight: 500; color: var(--text); }
+.lv-bet ul { list-style: none; margin: 0; padding: 9px 14px; display: flex; flex-direction: column; gap: 6px; font-size: var(--t-s); }
+.lv-bet li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+.lv-ev b { font-family: var(--mono); font-weight: 500; }
+.lv-ev em { font-style: normal; color: var(--accent); }
+.lv-seg { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--muted); }

@@ -1,0 +1,290 @@
+// Partite in diretta e come stanno andando le scommesse. Funzioni pure, usate da js/live.js.
+//
+// Fonti: ESPN (calcio e NBA, letta dal browser senza chiave: punteggio, minuto, corner, marcatori) e live.json, che la VM
+// scrive ogni 5 minuti (betting_max/core/live.py) e copre campionati che ESPN non ha. Tutte diventano "partite":
+//   { id, sport, casa, osp, comp, inizio: ms, fase: 'pre'|'gioco'|'fine'|'stop', momento, punti: [casa, osp], corner, tempo: gol del 1° tempo,
+//     primo: true finche' il primo tempo non e' finito, novanta: false se dopo i supplementari non si conosce il punteggio al 90', eventi, fonte }
+import * as SIS from './sistema.js';
+import { legsStatus, isSettled, standardPayout } from './calc.js';
+
+const GIORNO = 864e5;
+const LETTERE = { ı: 'i', ß: 'ss', ø: 'o', æ: 'ae', đ: 'd', ł: 'l', œ: 'oe' };
+const norm = (s) => String(s ?? '').toLowerCase().replace(/[ıßøæđłœ]/g, (c) => LETTERE[c]).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+// ---------- nomi delle squadre ----------
+// Nomi che ESPN scrive in un altro modo rispetto a Betwin (API-Football).
+const ALTRI = { utd: 'united', internazionale: 'inter', munich: 'munchen', cologne: 'koln', caykur: '', olympiakos: 'olympiacos', qpr: 'queens park rangers', wolves: 'wolverhampton', psg: 'paris saint germain', rennais: 'rennes', st: 'saint', sint: 'saint', truiden: 'truidense', trond: 'truidense' };
+const GENERICHE = new Set('fc cf sc ac as afc ssc club cd ca sv fk sk nk us ss kv kaa calcio de the real sporting saint united city town athletic atletico deportivo union olympique racing county rovers wanderers dynamo dinamo al el la'.split(' '));
+// Distinguono due squadre della stessa citta': Manchester City e Manchester United.
+const DISTINTIVE = new Set('united city town county rovers wanderers athletic atletico real sporting wednesday albion'.split(' '));
+const SPECIALI = /\b(w|women|femminile|ladies|u ?\d{2}|ii|b|res|reserves|primavera|youth)\b/g;
+const DONNE = /women|vrouwen|femin|reina|frauen|femenin/i;
+
+const parole = (s) => norm(s).split(' ').flatMap((x) => (Object.hasOwn(ALTRI, x) ? ALTRI[x].split(' ') : [x])).filter(Boolean);
+const speciali = (s) => [...new Set((norm(s).match(SPECIALI) || []).map((x) => (/^(w|women|femminile|ladies)$/.test(x) ? 'w' : x.replace(' ', ''))))].sort().join();
+
+// Quanto si somigliano due nomi: 4 uguali, 3 uno dentro l'altro, 2 una parola in comune, 1 quasi, 0 diversi.
+export function somiglia(a, b) {
+  if (speciali(a) !== speciali(b)) return 0;
+  const pa = parole(a), pb = parole(b), na = pa.join(''), nb = pb.join('');
+  if (!na || !nb) return 0;
+  if (na === nb) return 4;
+  const da = pa.filter((x) => DISTINTIVE.has(x)), db = pb.filter((x) => DISTINTIVE.has(x));
+  if (da.length && db.length && !da.some((x) => db.includes(x))) return 0;
+  const ta = pa.filter((x) => x.length > 2 && !GENERICHE.has(x)), tb = pb.filter((x) => x.length > 2 && !GENERICHE.has(x));
+  const dentro = (x, y) => x.length > 0 && x.every((t) => y.includes(t));
+  if (dentro(ta, tb) || dentro(tb, ta) || (Math.min(na.length, nb.length) > 4 && (na.includes(nb) || nb.includes(na)))) return 3;
+  if (ta.some((x) => x.length > 3 && tb.includes(x))) return 2;
+  const sigla = (p) => p.map((x) => x[0]).join('');
+  if ((pa.length === 1 && na.length > 2 && sigla(pb) === na) || (pb.length === 1 && nb.length > 2 && sigla(pa) === nb)) return 1;
+  return ta.some((x) => tb.some((y) => x.slice(0, 4) === y.slice(0, 4))) ? 1 : 0;
+}
+
+export function squadre(evento) {
+  const s = String(evento ?? '').trim();
+  for (const re of [/\s+[-–—]\s+/, /\s+vs?\.?\s+/i, /[-–—]/]) {
+    const p = s.split(re);
+    if (p.length === 2 && p[0].trim() && p[1].trim()) return p.map((x) => x.trim());
+  }
+  return null;
+}
+
+const giornoMs = (iso) => { const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d))?/.exec(String(iso ?? '')); return m ? new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)).getTime() : NaN; };
+export const inizioMs = giornoMs;
+
+// La partita di una scommessa. data = giorno della scommessa, quando = orario se si conosce (entrambi ora locale), giorni = quanti giorni dopo la
+// data puo' essere (le selezioni di una multipla non hanno la loro). null se non c'e' o se due partite vanno bene allo stesso modo.
+export function trova(partite, { evento, sport = '', data = '', quando = '', ref = '', giorni = 1 }) {
+  const espn = /^bb:espn-(\d+)$/.exec(ref);
+  if (espn) return partite.find((p) => p.id === `espn:${espn[1]}`) || null;
+  const nomi = squadre(evento);
+  if (!nomi) return null;
+  const ora = /\d\d:\d\d/.test(quando) ? giornoMs(quando) : NaN, da = giornoMs(data || quando);
+  const voti = [];
+  for (const p of partite) {
+    if (sport && !/misto/i.test(sport) && norm(sport) !== norm(p.sport)) continue;
+    if (Number.isFinite(da) && (p.inizio < da || p.inizio >= da + giorni * GIORNO + GIORNO / 2)) continue;
+    const vicina = Math.abs(p.inizio - ora) <= 20 * 6e4;
+    if (Number.isFinite(ora) && Math.abs(p.inizio - ora) > 6 * 36e5) continue;
+    const c = somiglia(nomi[0], p.casa), o = somiglia(nomi[1], p.osp);
+    // con lo stesso orario basta una squadra sicura: non puo' giocare due partite insieme
+    if (vicina ? c + o < 3 || Math.max(c, o) < 2 : Math.min(c, o) < 2 || c + o < 5) continue;
+    voti.push([c + o + (vicina ? 1 : 0), p]);
+  }
+  voti.sort((a, b) => b[0] - a[0]);
+  if (!voti.length) return null;
+  const pari = voti.filter((v) => v[0] === voti[0][0]);
+  if (pari.length === 1) return pari[0][1];
+  const casa = norm(evento);
+  return pari.find((v) => norm(`${v[1].casa} ${v[1].osp}`) === casa)?.[1] || null;
+}
+
+// ---------- ESPN ----------
+const statEspn = (c, nome) => { const s = (c?.statistics || []).find((x) => x.name === nome); return s ? parseInt(s.displayValue, 10) : NaN; };
+
+export function daEspn(doc, sport) {
+  const out = [];
+  for (const e of doc?.events || []) {
+    const c = e.competitions?.[0], h = c?.competitors?.find((x) => x.homeAway === 'home'), a = c?.competitors?.find((x) => x.homeAway === 'away');
+    if (!h || !a) continue;
+    const st = c.status || e.status || {}, nome = st.type?.name || '', stato = st.type?.state;
+    const ferma = /POSTPONED|CANCEL|ABANDON|SUSPEND|FORFEIT|DELAY/.test(nome);
+    const p = {
+      id: `espn:${e.id}`, sport, casa: h.team?.displayName || '', osp: a.team?.displayName || '', comp: c.altGameNote || (sport === 'Basket' ? 'NBA' : ''), inizio: Date.parse(e.date),
+      fase: ferma ? 'stop' : stato === 'post' ? 'fine' : stato === 'in' ? 'gioco' : 'pre', momento: '', punti: null, corner: null, tempo: null, primo: false, novanta: true, eventi: [], fonte: 'espn',
+    };
+    if (DONNE.test(p.comp)) { p.casa += ' W'; p.osp += ' W'; }
+    if (p.fase === 'stop') p.momento = /POSTPONED/.test(nome) ? 'rinviata' : /CANCEL/.test(nome) ? 'annullata' : /ABANDON/.test(nome) ? 'interrotta' : 'sospesa';
+    if (p.fase === 'gioco' || p.fase === 'fine') {
+      p.punti = [parseInt(h.score, 10) || 0, parseInt(a.score, 10) || 0];
+      if (sport === 'Basket') {
+        const q = +st.period || 0;
+        p.momento = p.fase === 'fine' ? 'finita' : /HALFTIME/.test(nome) ? 'intervallo' : `${q > 4 ? `suppl. ${q - 4}` : `${q}° quarto`}${/END_PERIOD/.test(nome) ? ', fine' : ` ${st.displayClock || ''}`}`.trim();
+      } else calcioEspn(p, st, nome, c.details || [], h, a);
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+function calcioEspn(p, st, nome, dettagli, h, a) {
+  const lato = (d) => (String(d.team?.id) === String(h.team?.id) ? 0 : String(d.team?.id) === String(a.team?.id) ? 1 : -1);
+  const gol = dettagli.filter((d) => d.scoringPlay && !d.shootout);
+  const conta = (l) => [l.filter((d) => lato(d) === 0).length, l.filter((d) => lato(d) === 1).length];
+  const tutti = conta(gol), completi = tutti[0] === p.punti[0] && tutti[1] === p.punti[1];
+  p.primo = p.fase === 'gioco' && !/HALFTIME|SECOND|EXTRA|OVERTIME|SHOOTOUT|PEN|END_OF/.test(nome) && (+st.period || 1) < 2;
+  const minuto = (d) => parseInt(d.clock?.displayValue, 10); // "45'+2'" -> 45
+  if (/HALFTIME$/.test(nome) && !/EXTRA/.test(nome)) p.tempo = [...p.punti];
+  else if (!p.primo && completi) p.tempo = conta(gol.filter((d) => minuto(d) <= 45));
+  const oltre = (+st.period || 0) > 2 || /EXTRA|OVERTIME|SHOOTOUT|PEN$|AET/.test(nome);
+  if (oltre) { // le scommesse contano i 90 minuti
+    p.finale = [...p.punti];
+    if (completi) p.punti = conta(gol.filter((d) => minuto(d) <= 90));
+    else p.novanta = false;
+  }
+  p.oltre = oltre;
+  const k = [statEspn(h, 'wonCorners'), statEspn(a, 'wonCorners')];
+  // dopo il 90' i corner comprendono i supplementari
+  if (k.every(Number.isFinite) && !oltre) p.corner = k[0] + k[1];
+  p.momento = p.fase === 'fine' ? (oltre ? 'finita ai suppl.' : 'finita') : oltre ? (/SHOOTOUT|PEN/.test(nome) ? 'rigori' : 'suppl.') : /HALFTIME/.test(nome) ? 'intervallo' : st.displayClock || 'in gioco';
+  p.eventi = dettagli.filter((d) => (d.scoringPlay && !d.shootout) || d.redCard).map((d) => ({
+    min: d.clock?.displayValue || '', lato: lato(d), rosso: !!d.redCard, nome: d.athletesInvolved?.[0]?.shortName || '', nota: d.ownGoal ? 'autogol' : d.penaltyKick ? 'rigore' : '',
+  }));
+}
+
+// ---------- live.json della VM ----------
+const IN_GIOCO = { '1T': 45, '2T': 90, SUPP: 120 };
+export function daVm(doc, ora = Date.now()) {
+  return (doc?.partite || []).flatMap((v) => {
+    const nomi = String(v.partita || '').split(' - '), inizio = giornoMs(v.quando);
+    if (nomi.length < 2 || !Number.isFinite(inizio)) return [];
+    const st = v.stato, gioco = ['1T', 'INT', '2T', 'SUPP', 'RIG'].includes(st), letta = giornoMs(`${doc.giorno} ${v.letta || String(doc.aggiornato).slice(11)}`);
+    const lim = IN_GIOCO[st];
+    const p = {
+      id: `vm:${v.id}`, sport: 'Calcio', casa: nomi[0], osp: nomi.slice(1).join(' - '), comp: '', inizio, fase: st === 'FIN' ? 'fine' : gioco ? 'gioco' : 'stop',
+      momento: lim ? (v.minuto ? (v.minuto > lim ? `${lim}+'` : `${v.minuto}'`) : { '1T': '1° tempo', '2T': '2° tempo', SUPP: 'suppl.' }[st]) : { INT: 'intervallo', RIG: 'rigori', FIN: v.oltre ? 'finita ai suppl.' : 'finita', RINV: 'rinviata', SOSP: 'sospesa' }[st] || '',
+      punti: v.gol ? [...v.gol] : null, corner: null, tempo: v.pt || (st === 'INT' ? v.gol : null) || null, primo: st === '1T', oltre: !!v.oltre || st === 'SUPP' || st === 'RIG', eventi: [], fonte: 'vm', letta: v.letta || '',
+      vecchia: gioco && ora - letta > 15 * 6e4,
+    };
+    return [{ ...p, novanta: !p.oltre }];
+  });
+}
+
+// ---------- un pronostico ----------
+const chiuso = (s) => s && s !== 'pending';
+const dice = (x) => (x ? 'won' : 'lost');
+
+// Esito con quel risultato: won, lost, void o null se il pronostico non si puo' giudicare da qui.
+export function decidi({ market, selection }, sport, [casa, osp], { punti: [i, j], corner = null, tempo = null }) {
+  const s = String(selection ?? '').replace(/\s*vincente \(incl\. suppl\.\)/i, '').replace(',', '.').trim(), ns = norm(s), m = norm(market), d = i - j;
+  if (/basket/i.test(sport)) {
+    const l = /^(over|under)\s*(\d+(?:\.\d+)?)$/i.exec(s);
+    if (l) return m && !/^(over under|totale punti|punti)$/.test(m) ? null : i + j === +l[2] ? 'void' : dice(i + j > +l[2] === /over/i.test(l[1]));
+    const h = /^(.*\S)\s+([+-]\d+(?:\.\d+)?)$/.exec(s), chi = norm(h ? h[1] : s), lato = ['1', norm(casa)].includes(chi) ? 1 : ['2', norm(osp)].includes(chi) ? -1 : 0;
+    if (!lato) return null;
+    const v = lato * d + (h ? +h[2] : 0);
+    return v === 0 ? 'void' : dice(v > 0);
+  }
+  if (sport && !/calcio|misto/i.test(sport)) return null;
+  const pt = /^(over|under)\s*(\d+(?:\.\d+)?)(\s*1t)?$/i.exec(s);
+  if (pt && (pt[3] || m === 'primo tempo')) return tempo ? dice(tempo[0] + tempo[1] > +pt[2] === /over/i.test(pt[1])) : null;
+  if (m === 'primo tempo') return tempo && /^[1x2]$/.test(ns) ? dice({ 1: tempo[0] > tempo[1], x: tempo[0] === tempo[1], 2: tempo[0] < tempo[1] }[ns]) : null;
+  const sq = /^(casa|ospite) (segna|over 1\.5)$/i.exec(s);
+  if (sq) return dice((/casa/i.test(sq[1]) ? i : j) > (/segna/i.test(sq[2]) ? 0 : 1));
+  const co = /^(1x|x2|1|2) (\+ over 1\.5|vince di 2\+|rimborso se pari)$/i.exec(s);
+  if (co) {
+    const v = co[1].includes('1') ? d : -d;
+    if (co[2][0] === '+') return dice((co[1].length > 1 ? v >= 0 : v > 0) && i + j > 1);
+    return /^vince/i.test(co[2]) ? dice(v > 1) : v === 0 ? 'void' : dice(v > 0);
+  }
+  if (ns === 'pari' || ns === 'dispari') return dice(((i + j) % 2 === 0) === (ns === 'pari'));
+  const intero = /^(over|under)\s*(\d+)(?:\.0+)?( corner)?$/i.exec(s);
+  if (intero && (intero[3] || m === 'corner' ? corner : i + j) === +intero[2] && (m === 'corner' || intero[3] || /^(over under)?$/.test(m))) return 'void';
+  // norm toglie il punto: a esce va la scelta com'e'. "Testa a testa" scritto a mano nel calcio vale 1X2
+  const v = SIS.esce({ market: /^(testa a testa|esito finale|risultato finale)$/.test(m) ? '1X2' : market, selection: s }, `${casa} - ${osp}`, i, j, corner);
+  return v === null ? null : dice(v);
+}
+
+const cosa = (pick) => (norm(pick.market) === 'corner' || /corner/i.test(pick.selection) ? 'corner' : norm(pick.market) === 'primo tempo' || /\b1t$/i.test(pick.selection) ? 'tempo' : 'gol');
+
+// Come sta andando un pronostico: { stato, certo, serve }. stato: won, lost, void (certi), si, no (con il risultato di adesso), attesa (non iniziata),
+// stop (rinviata o sospesa), ignoto (da qui non si puo' dire).
+export function andamento(pick, evento, sport, p) {
+  if (chiuso(pick.status)) return { stato: pick.status, certo: true, serve: '' };
+  const fermo = (stato) => ({ stato, certo: false, serve: '' });
+  if (!p || p.fase === 'pre') return fermo('attesa');
+  if (p.fase === 'stop') return fermo('stop');
+  if (!p.punti || !p.novanta) return fermo('ignoto');
+  const nomi = squadre(evento) || [p.casa, p.osp], sp = p.sport, che = sp === 'Calcio' ? cosa(pick) : 'gol';
+  const [i, j] = p.punti, tempo = p.primo ? [i, j] : p.tempo;
+  const r = { punti: [i, j], corner: p.corner, tempo };
+  const v = decidi(pick, sp, nomi, r);
+  if (v === null) return fermo('ignoto');
+  if (p.fase === 'fine' || p.oltre || (che === 'tempo' && !p.primo)) return { stato: v, certo: true, serve: '' };
+  const piu = (x, y, c = 0) => decidi(pick, sp, nomi, { punti: [i + x, j + y], corner: p.corner === null ? null : p.corner + c, tempo: p.primo ? [i + x, j + y] : tempo });
+  let serve = '';
+  if (sp === 'Basket') {
+    if (piu(300, 0) === v && piu(0, 300) === v && piu(301, 0) === v) return { stato: v, certo: true, serve };
+    const l = /^(over|under)\s*(\d+(?:[.,]\d+)?)$/i.exec(pick.selection || ''), manca = l ? Math.floor(+l[2].replace(',', '.') - i - j) + 1 : 0;
+    serve = l ? (v === 'won' ? `regge altri ${manca - 1} punti` : `mancano ${manca} punti`) : i === j ? 'pari' : `${v === 'won' ? 'avanti' : 'sotto'} di ${Math.abs(i - j)}`;
+  } else if (che === 'corner') {
+    const k = Array.from({ length: 31 }, (_, c) => c).find((c) => piu(0, 0, c) !== v);
+    if (k === undefined) return { stato: v, certo: true, serve };
+    serve = v === 'won' ? `cade con ${k === 1 ? 'un altro corner' : `altri ${k} corner`}` : k === 1 ? 'manca 1 corner' : `mancano ${k} corner`;
+  } else {
+    let k = 0, vie = [];
+    while (!vie.length && k < 9) { k++; for (let x = 0; x <= k; x++) if (piu(x, k - x) !== v) vie.push(x); }
+    if (!vie.length) return { stato: v, certo: true, serve };
+    const di = vie.length === 1 && (vie[0] === k || vie[0] === 0) ? ` di ${nomi[vie[0] ? 0 : 1]}` : '';
+    const quanti = k === 1 ? '1 gol' : `${k} gol`;
+    if (v === 'won') serve = `cade con ${quanti}${di}`;
+    else serve = k === 2 && vie.length === 1 && vie[0] === 1 ? 'serve un gol per parte' : k === 1 ? `serve ${quanti}${di}` : `servono ${quanti}${di}`;
+  }
+  return { stato: v === 'won' ? 'si' : v === 'lost' ? 'no' : 'pari', certo: false, serve };
+}
+
+// ---------- una scommessa ----------
+// Le partite di una scommessa nella stessa forma per singole, multiple e sistemi.
+export function gambe(b) {
+  if (b.sistema) return b.sistema.partite.map((p) => ({ evento: p.event, quando: p.quando || '', ref: '', picks: p.esiti }));
+  if (b.legs?.length) return b.legs.map((l) => ({ evento: l.event, quando: '', ref: l.ref || '', picks: [l] }));
+  return [{ evento: b.event, quando: '', ref: b.ref || '', picks: [{ market: b.market, selection: b.selection, odds: b.odds, status: b.status }] }];
+}
+
+const ADESSO = { si: 'won', no: 'lost', pari: 'void', attesa: 'pending', stop: 'pending', ignoto: 'pending' };
+
+// { bet, gambe: [{ evento, partita, quando, picks: [{ pick, live }] }], stato, incasso }.
+// stato: won, lost, void (gia' decisa), si, no (se finisse adesso), corso (qualcosa deve ancora iniziare, per ora regge), attesa.
+// incasso = quanto torna se finisse adesso; null se manca ancora qualche partita. dallaVm = le partite della VM, per quelle che ESPN non ha.
+export function valuta(b, partite, dallaVm = [], orario = () => '') {
+  const multipla = !!(b.legs?.length || b.sistema);
+  const lista = gambe(b).map((g) => {
+    const quando = g.quando || orario(g.evento, b.date) || '';
+    const chi = { evento: g.evento, sport: b.sport, data: b.date, quando, ref: g.ref, giorni: multipla ? 3 : 1 };
+    const partita = trova(partite, chi) || trova(dallaVm, chi);
+    return { evento: g.evento, quando, partita, picks: g.picks.map((pick) => ({ pick, live: andamento(pick, g.evento, partita?.sport || b.sport, partita) })) };
+  });
+  if (isSettled(b)) return { bet: b, gambe: lista, stato: b.status, incasso: null };
+  const con = (adesso) => {
+    const st = lista.map((g) => g.picks.map(({ live }) => (live.certo ? live.stato : adesso ? ADESSO[live.stato] : 'pending')));
+    if (b.sistema) {
+      const s = { ...b.sistema, partite: b.sistema.partite.map((p, k) => ({ ...p, esiti: p.esiti.map((e, n) => ({ ...e, status: st[k][n] })) })) };
+      return { stato: SIS.stato(s), incasso: SIS.incasso(s, b.freebet) };
+    }
+    const stato = legsStatus(st.map(([status]) => ({ status })));
+    // le selezioni annullate valgono quota 1
+    const odds = b.legs?.length ? b.legs.reduce((q, l, k) => (st[k][0] === 'void' && +l.odds > 1 ? q / +l.odds : q), +b.odds || 0) : b.odds;
+    return { stato, incasso: stato === 'won' ? standardPayout({ ...b, sistema: null, status: 'won', odds }) : stato === 'void' && !b.freebet ? +b.stake || 0 : 0 };
+  };
+  const certo = con(false);
+  if (certo.stato !== 'pending') return { bet: b, gambe: lista, ...certo };
+  const ora = con(true), iniziata = lista.some((g) => g.picks.some(({ live }) => live.certo || ['si', 'no', 'pari'].includes(live.stato)));
+  if (ora.stato === 'pending') return { bet: b, gambe: lista, stato: iniziata ? 'corso' : 'attesa', incasso: null };
+  return { bet: b, gambe: lista, stato: ora.stato === 'lost' ? 'no' : 'si', incasso: ora.incasso };
+}
+
+// Le scommesse da seguire: in corso di questi giorni e chiuse oggi. Quelle di domani entrano solo se la partita e' gia' in programma stanotte.
+export function daSeguire(bets, adesso = new Date()) {
+  const iso = (n) => { const d = new Date(adesso.getFullYear(), adesso.getMonth(), adesso.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const oggi = iso(0), notte = adesso.getHours() < 6 ? iso(-1) : oggi;
+  return bets.filter((b) => (isSettled(b) ? (b.settledDate || b.date) >= notte && (b.settledDate || b.date) <= oggi : b.date >= iso(-3) && b.date <= iso(1)))
+    .map((b) => ({ b, domani: !isSettled(b) && b.date > oggi }));
+}
+
+// Dalle scommesse alle partite: ognuna una volta sola, con i pronostici giocati e in quante schedine stanno.
+export function perPartita(valutate) {
+  const m = new Map();
+  for (const v of valutate) for (const g of v.gambe) {
+    const k = g.partita?.id || `${norm(g.evento)}|${v.bet.date}`;
+    if (!m.has(k)) m.set(k, { id: k, evento: g.evento, sport: g.partita?.sport || v.bet.sport, partita: g.partita, inizio: g.partita?.inizio ?? inizioMs(/\d\d:\d\d/.test(g.quando) ? g.quando : ''), picks: new Map() });
+    const e = m.get(k);
+    for (const { pick, live } of g.picks) {
+      const c = `${norm(pick.market)}|${norm(String(pick.selection).replace(/[.,]/g, 'p'))}`, x = e.picks.get(c);
+      if (!x) e.picks.set(c, { pick, live, bets: new Set([v.bet.id]) });
+      else { x.bets.add(v.bet.id); if (live.certo && !x.live.certo) x.live = live; }
+    }
+  }
+  const peso = (e) => (e.partita?.fase === 'gioco' ? 0 : !e.partita || e.partita.fase === 'pre' ? ([...e.picks.values()].every((x) => x.live.certo) ? 3 : 1) : e.partita.fase === 'stop' ? 2 : 3);
+  return [...m.values()].map((e) => ({ ...e, peso: peso(e), picks: [...e.picks.values()] }))
+    .sort((a, b) => a.peso - b.peso || (a.peso === 3 ? -1 : 1) * ((a.inizio || Infinity) - (b.inizio || Infinity) || 0) || a.evento.localeCompare(b.evento));
+}

@@ -9,6 +9,7 @@ import { NO_ACCOUNT, txDelta } from './conti.js';
 import * as SG from './signals.js';
 import * as SGN from './segnali.js';
 import * as LAB from './laboratorio.js';
+import * as LV from './live.js';
 import { lineChart, barChart, multiLineChart } from './chart.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -277,10 +278,12 @@ const ui = {
   calMonth: null,
 };
 
-const views = { home: renderHome, bets: renderBets, signals: renderSignals, tools: renderTools, stats: renderStats, bankroll: renderBankroll, settings: renderSettings };
+const views = { home: renderHome, bets: renderBets, live: renderLive, signals: renderSignals, tools: renderTools, stats: renderStats, bankroll: renderBankroll, settings: renderSettings };
 
 // Scheda Segnali (js/segnali.js): pronostici e stato della VM betting_max.
 function renderSignals() { SGN.render(view); }
+// Scheda Live (js/live.js): le partite delle scommesse in corso.
+function renderLive() { LV.render(view); }
 
 function current() {
   const v = location.hash.slice(1);
@@ -293,8 +296,10 @@ function render() {
   const tab = name === 'tools' ? 'settings' : name;
   for (const a of $$('#tabs a')) a.classList.toggle('active', a.dataset.view === tab);
   if (name === 'signals') SGN.onShow(); else SGN.stopPolling();
+  if (name === 'live') LV.onShow(); else LV.onHide();
   document.body.classList.toggle('on-home', name === 'home');
   document.body.classList.toggle('on-signals', name === 'signals');
+  document.body.classList.toggle('on-live', name === 'live');
   const scroll = window.scrollY;
   const focusId = document.activeElement?.id;
   views[name]();
@@ -308,7 +313,7 @@ function render() {
   window.scrollTo(0, scroll);
 }
 
-const CRUMB = { home: 'Home', bets: 'Schedine', signals: 'Segnali', stats: 'Statistiche', bankroll: 'Bankroll', settings: 'Impostazioni', tools: 'Impostazioni' };
+const CRUMB = { home: 'Home', bets: 'Schedine', live: 'Live', signals: 'Segnali', stats: 'Statistiche', bankroll: 'Bankroll', settings: 'Impostazioni', tools: 'Impostazioni' };
 const CRUMB_SUB = { piano: 'Piano', feed: 'Feed', rend: 'Rendimento', lega: 'Lega', cal: 'Calibrazione', vm: 'VM', tools: 'Strumenti' };
 function renderTop() {
   const name = current();
@@ -463,7 +468,7 @@ function renderHome() {
       <div class="home-row">
         <section class="home-main">
           <div class="card">
-            <div class="card-head"><h2>In corso <span class="muted" style="font-weight:400">· ${pending.length}</span></h2>${pending.length ? '<a href="#bets" data-action="show-pending">Tutte</a>' : ''}</div>
+            <div class="card-head"><h2>In corso <span class="muted" style="font-weight:400">· ${pending.length}</span></h2>${pending.length ? '<span class="row"><a href="#live" data-action="live">Segui in diretta</a><a href="#bets" data-action="show-pending">Tutte</a></span>' : ''}</div>
             ${pending.length ? '<div class="hint swipe-hint">Scorri una schedina: a destra vinta, a sinistra persa.</div>' : ''}
             ${pending.length ? `<div class="bet-list">${pending.slice(0, 6).map(betItem).join('')}</div>` : '<div class="empty">Nessuna scommessa in corso. Tocca + per aggiungerne una.</div>'}
           </div>
@@ -2304,6 +2309,9 @@ const actions = {
     store.remove('transactions', t.id);
     toast('Movimento eliminato', () => store.restore('transactions', { ...t }));
   },
+  live() { location.hash = '#live'; },
+  'live-aggiorna'() { LV.aggiorna(); },
+  'live-vista'(el) { LV.ui.vista = el.dataset.vista; render(); },
   'save-sync'() {
     const cfg = sync.setConfig({
       owner: $('#sOwner').value.trim(), repo: $('#sRepo').value.trim(), path: $('#sPath').value.trim() || 'bankbet.json',
@@ -2504,6 +2512,11 @@ SGN.init({
   esc, fmtOdds, openSignal, getBets: () => { const d = store.get(); return d.bets.filter((b) => !d.deleted?.[b.id]); },
   rerender: () => { if (current() === 'signals') render(); }, isActive: () => current() === 'signals',
   setNavDot: (on) => $('#tabs a[data-view="signals"]')?.classList.toggle('has-new', on),
+});
+LV.init({
+  esc, money, fmtOdds, contoSeg, statuses: C.STATUSES, orario: SGN.orario,
+  getBets: () => { const d = viewData(); return d.bets.filter((b) => !d.deleted?.[b.id]); },
+  rerender: () => { if (current() === 'live' && !dialog.open) render(); }, isActive: () => current() === 'live',
 });
 LAB.init({
   esc, fmtOdds, money, toast, openSignal, saveBet: quickSaveBet, fromParams: SG.fromParams,
