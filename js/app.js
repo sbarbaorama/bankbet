@@ -4,6 +4,7 @@ import * as C from './calc.js';
 import * as S from './staking.js';
 import * as SIS from './sistema.js';
 import * as CO from './conti.js';
+import * as PI from './piani.js';
 import { NO_ACCOUNT, txDelta } from './conti.js';
 import * as SG from './signals.js';
 import * as SGN from './segnali.js';
@@ -169,6 +170,7 @@ function masanielloInfo(m) {
   const linked = store.get().bets
     .filter((b) => b.masanielloId === m.id)
     .sort((a, b) => ((a.settledDate || a.date) + (a.createdAt || 0) < (b.settledDate || b.date) + (b.createdAt || 0) ? -1 : 1));
+  if (PI.daPronos(m)) return { state: PI.statoPiano(m, linked), linked };
   const state = C.masanielloState(m, linked);
   if (state && m.closed && state.status === 'active') state.status = 'closed';
   return { state, linked };
@@ -236,6 +238,7 @@ function suggestStake(v, existingId) {
   if (v.strategy === 'masaniello') {
     const m = d.masaniello.find((x) => x.id === v.masanielloId);
     if (!m) return { amount: null, text: 'Seleziona un Masaniello' };
+    if (PI.daPronos(m)) return { amount: null, text: 'La puntata la calcola il piano in Pronos' };
     const { state } = masanielloInfo(m);
     if (!state || state.status !== 'active') return { amount: 0, text: `Masaniello ${MSTATUS[state?.status] || ''}` };
     const amt = C.masanielloStake(state, odds);
@@ -244,6 +247,7 @@ function suggestStake(v, existingId) {
   if (v.strategy === 'cycle') {
     const c = d.cycles.find((x) => x.id === v.cycleId);
     if (!c) return { amount: null, text: 'Seleziona un ciclo' };
+    if (PI.daPronos(c)) return { amount: null, text: 'La puntata la calcola il ciclo in Pronos' };
     const { state } = cycleInfo(c);
     if (state.status !== 'active') return { amount: 0, text: `Ciclo ${CSTATUS[state.status]}` };
     const other = state.pending.filter((b) => b.id !== existingId).length;
@@ -560,7 +564,14 @@ function calendarCard(bets) {
   </div>`;
 }
 
+const pianoMini = (x, state) => `<div class="mcard">
+    <div class="spread"><strong>${esc(x.name)}</strong><span class="big-num" style="font-size:1.25rem;font-weight:600">${money(state.capital)}</span></div>
+    <div class="mpath" aria-label="Esiti del piano">${state.history.filter((h) => h !== 'V').slice(-11).map((h) => `<span class="${h}">${h === 'W' ? 'V' : 'P'}</span>`).join('')}</div>
+    <div class="spread hint"><span>da Pronos · <span class="${cls(state.profit)}">${signed(state.profit)}</span></span>${state.pending.length ? `<span>In corso ${money(state.inGioco)}</span>` : ''}</div>
+  </div>`;
+
 function masanielloMini({ m, state }) {
+  if (PI.daPronos(m)) return pianoMini(m, state);
   const { plan } = state;
   const seq = state.history.filter((h) => h !== 'V');
   const cells = [];
@@ -578,6 +589,7 @@ function masanielloMini({ m, state }) {
 }
 
 function cycleMini({ c, state }) {
+  if (PI.daPronos(c)) return pianoMini(c, state);
   const seq = state.history.filter((h) => h !== 'V').slice(-11);
   const cells = seq.map((h) => `<span class="${h}">${h === 'W' ? 'V' : 'P'}</span>`).concat(`<span class="cur">${state.played + 1}</span>`);
   return `<div class="mcard">
@@ -890,8 +902,8 @@ function openBet(id, preset = {}) {
     date: today(), status: 'pending', strategy: d.settings.lastStrategy || 'flat',
     sport: defaultOf('sports'), market: defaultOf('markets'), bookmaker: defaultOf('bookmakers'), ...preset,
   };
-  const activeM = d.masaniello.filter((m) => masanielloInfo(m).state?.status === 'active' || m.id === b.masanielloId);
-  const activeC = d.cycles.filter((c) => cycleInfo(c).state.status === 'active' || c.id === b.cycleId);
+  const activeM = d.masaniello.filter((m) => (!PI.daPronos(m) && masanielloInfo(m).state?.status === 'active') || m.id === b.masanielloId);
+  const activeC = d.cycles.filter((c) => (!PI.daPronos(c) && cycleInfo(c).state.status === 'active') || c.id === b.cycleId);
   const v = (k) => esc(b[k] ?? '');
   // numeri nei campi con la virgola, come nel resto dell'app
   const dv = (k) => (b[k] === '' || b[k] == null ? '' : esc(String(b[k]).replace('.', ',')));
@@ -1019,6 +1031,8 @@ function openBet(id, preset = {}) {
     if (sistema && item.status === 'won' && item.payout === '') item.payout = C.round2(C.standardPayout(item));
     if (action === 'dup') {
       delete item.id; delete item.createdAt;
+      // una copia non fa parte del piano di Pronos: li' ci sono solo le giocate scelte in Pronos
+      if ([...d.masaniello, ...d.cycles].some((x) => PI.daPronos(x) && (x.id === item.masanielloId || x.id === item.cycleId))) Object.assign(item, { strategy: 'manual', masanielloId: '', cycleId: '' });
       Object.assign(item, { status: 'pending', settledDate: '', payout: '', closingOdds: '', date: today(), freebet: false,
         legs: item.legs.map((l) => ({ ...l, status: 'pending' })),
         sistema: sistema && { ...sistema, partite: sistema.partite.map((p) => ({ ...p, score: '', esiti: p.esiti.map((e) => ({ ...e, status: 'pending' })) })) } });
@@ -1323,7 +1337,30 @@ function toolMasaniello(el) {
     </div>`;
 }
 
+// Piano deciso in Pronos: qui ci sono la cassa e i risultati, le giocate nuove si scelgono la'.
+function pianoCard(x, state, linked, open, toggle) {
+  const n = state.history.filter((h) => h !== 'V').length, w = state.history.filter((h) => h === 'W').length;
+  return `
+    <div class="card stack" style="gap:10px">
+      <div class="spread">
+        <div><strong>${esc(x.name)}</strong> <span class="chip strat">Pronos</span> <span class="chip ${PI.CHIP[state.status]}">${PI.STATI[state.status]}</span>
+        <div class="hint">${esc([x.descr, x.conto && `conto ${x.conto}`].filter(Boolean).join(' · '))}</div></div>
+        <button class="btn small ghost" data-action="${toggle}" data-id="${x.id}">${open ? 'Chiudi dettagli' : 'Dettagli'}</button>
+      </div>
+      <div class="spread">
+        <div class="hist">${state.history.map((h) => `<span class="${h}">${h === 'W' ? 'V' : h === 'L' ? 'P' : 'R'}</span>`).join('') || '<span class="hint" style="width:auto;color:var(--muted)">Nessun esito</span>'}</div>
+        <div class="num">Cassa del piano <strong>${money(state.capital)}</strong> <span class="${cls(state.profit)}">(${signed(state.profit)})</span></div>
+      </div>
+      <div class="suggest">
+        <span>${n ? `${w} ${w === 1 ? 'vinta' : 'vinte'} su ${n}` : 'Nessuna giocata chiusa'}${state.pending.length ? ` · in corso ${state.pending.length}, ${money(state.inGioco)}` : ''}<br>Le giocate nuove si scelgono in Pronos e arrivano qui da sole.</span>
+        <a class="btn small" href="${PI.URL_PRONOS}" target="_blank" rel="noopener">Apri Pronos</a>
+      </div>
+      ${open ? `<h3>Scommesse del piano (${linked.length})</h3>${linked.length ? `<div class="bet-list">${linked.slice().reverse().map((b) => (C.isSettled(b) ? betRow(b) : betItem(b))).join('')}</div>` : '<div class="hint">Nessuna scommessa.</div>'}` : ''}
+    </div>`;
+}
+
 function masanielloCard({ m, state, linked }) {
+  if (PI.daPronos(m)) return pianoCard(m, state, linked, ui.openMasaniello === m.id, 'm-toggle');
   if (!state) return '';
   const { plan } = state;
   const open = ui.openMasaniello === m.id;
@@ -1494,7 +1531,7 @@ function cycleInfo(c) {
   const linked = store.get().bets
     .filter((b) => b.cycleId === c.id)
     .sort((a, b) => ((a.settledDate || a.date) + (a.createdAt || 0) < (b.settledDate || b.date) + (b.createdAt || 0) ? -1 : 1));
-  return { state: S.cycleState(c, linked), linked };
+  return { state: PI.daPronos(c) ? PI.statoPiano(c, linked) : S.cycleState(c, linked), linked };
 }
 
 function cycleGoal(c, state) {
@@ -1517,6 +1554,7 @@ function toolCycles(el) {
 }
 
 function cycleCard({ c, state, linked }) {
+  if (PI.daPronos(c)) return pianoCard(c, state, linked, ui.openCycle === c.id, 'c-toggle');
   const open = ui.openCycle === c.id;
   const T = S.CYCLE_TYPES[c.type] || { name: c.type };
   const hist = state.history.map((h) => `<span class="${h}">${h === 'W' ? 'V' : h === 'L' ? 'P' : 'R'}</span>`).join('');

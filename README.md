@@ -18,6 +18,7 @@ Web app (PWA) per registrare scommesse e gestire il bankroll. Funziona su PC e s
   - *Profitto fisso*: puntata = obiettivo ÷ (quota − 1);
   - *Masaniello*: cicli con N eventi / K vincenti / quota media, puntate ricalcolate dopo ogni esito e sulla quota reale;
   - *Cicli progressivi*: scalata, Fibonacci, D'Alembert, Labouchère, sempre con budget, tetto alla puntata e arresto automatico;
+  - *Piani di Pronos* (`js/piani.js`): i Masaniello e i cicli con soldi veri creati in Pronos arrivano da soli, con le loro scommesse. Le puntate le decide Pronos, qui restano cassa e risultati; correggere o eliminare una scommessa aggiorna anche il piano in Pronos;
   - *Esposizione massima*: limite opzionale alla somma delle puntate in corso.
 - **Simulatore Monte Carlo**: confronta le strategie (martingala compresa) sugli stessi esiti casuali: bankroll mediano, scenari peggiori e migliori, probabilità di chiudere in utile, rischio di rovina, drawdown.
 - **Segnali da Telegram**: i bot TotalCorner e Betwin aggiungono ai messaggi il link *Registra su BankBet*, che apre la nuova scommessa già compilata (partita, campionato, mercato, selezione, quota, probabilità, note); le bollette di Betwin arrivano come multipla con tutte le selezioni. In alternativa *Incolla segnale* legge il testo copiato da Telegram (anche più partite nello stesso messaggio) e, con l'app installata su Android, BankBet compare nel menu *Condividi*. La fonte resta sulla scommessa ed è analizzabile in Statistiche.
