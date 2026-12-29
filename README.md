@@ -29,6 +29,10 @@ Web app (PWA) per registrare scommesse e gestire il bankroll. Funziona su PC e s
   - *VM*: problemi aperti, servizio, bot, quota API, risorse, database, backup e ultimi lavori.
   
   Con la scheda aperta si ricontrolla ogni minuto (GitHub risponde "non cambiato" finché la VM non pubblica). Un pallino sulla scheda segnala un segnale TotalCorner nuovo.
+- **Live** (scheda in basso, `js/live.js` e `js/diretta.js`): le partite delle scommesse in corso con punteggio, minuto, marcatori e corner, ognuna una volta sola anche se sta in più schedine, e per ogni pronostico se è già preso, perso, o come starebbe se finisse adesso e quanti gol mancano. Accanto, le schedine con l'incasso «se finisse adesso». Si aggiorna ogni 20 secondi con la scheda aperta.
+  - Calcio e NBA vengono da ESPN, letto dal browser (pubblico, senza chiave, non documentato: potrebbe cambiare); i campionati che ESPN non ha da `live.json`, scritto dalla VM ogni 5 minuti. La pallavolo non ha la diretta.
+  - Le partite si riconoscono da nomi delle squadre, giorno e orario. Se due vanno bene allo stesso modo non se ne sceglie nessuna.
+  - Legge soltanto: gli esiti li chiudono la VM o l'utente.
 - **Strumenti** (in Impostazioni): calcolatore Kelly, margine del bookmaker e quote eque, valore atteso (EV), surebet/dutching.
 - **Statistiche**: per periodo (30 giorni, 3 mesi, mese, anno, tutto); yield, ROI, win rate, drawdown massimo, serie, CLV e confronto tra profitto atteso e reale; profitto mensile; analisi per sport, competizione, mercato, bookmaker, strategia, fascia di quota, tag, giorno della settimana.
 - **Gestione del rischio**: stop-loss giornaliero e settimanale, stop-win giornaliero, obiettivo mensile.

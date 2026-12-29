@@ -10,7 +10,6 @@ import * as SG from './signals.js';
 import * as LAB from './laboratorio.js';
 import { raggruppa, senzaMercati } from './mercati.js';
 
-const API = 'https://api.github.com';
 const CACHE_KEY = 'bankbet.segnali.v1';
 const SEEN_KEY = 'bankbet.segnali.visti';
 const POLL_MS = 60000;
@@ -50,17 +49,6 @@ export function init(d) { deps = d; }
 export const lab = () => state.laboratorio;
 
 // ---------- dati ----------
-async function fetchFile(cfg, path, etag) {
-  const url = `${API}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${path}?ref=${encodeURIComponent(cfg.branch)}`;
-  const headers = { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28' };
-  if (etag) headers['If-None-Match'] = etag;
-  const res = await fetch(url, { headers, cache: 'no-store' });
-  if (res.status === 304) return { same: true };
-  if (res.status === 404) return { missing: true };
-  if (!res.ok) throw new Error(`${path}: ${res.status} ${res.statusText}${res.status === 401 ? ' (token non valido)' : ''}`);
-  return { data: await res.json(), etag: res.headers.get('ETag') };
-}
-
 export async function load() {
   const cfg = sync.getConfig();
   if (!sync.isConfigured(cfg) || state.loading) return;
@@ -68,7 +56,7 @@ export async function load() {
   let changed = false;
   try {
     for (const [key, path] of Object.entries(FILES)) {
-      const r = await fetchFile(cfg, path, state[key] ? state.etag[key] : null);
+      const r = await sync.fetchFile(cfg, path, state[key] ? state.etag[key] : null);
       if (r.same) continue;
       state[key] = r.missing ? null : r.data;
       state.etag[key] = r.etag || null;
@@ -86,6 +74,17 @@ export async function load() {
   }
   updateDot();
   if (deps?.isActive()) deps.rerender();
+}
+
+// Orario di inizio di una partita ("AAAA-MM-GG HH:MM") dai pronostici della VM, il primo dal giorno della scommessa; '' se non c'e'.
+let orari = { doc: null, per: new Map() };
+export function orario(evento, giorno) {
+  if (orari.doc !== state.pronostici) {
+    orari = { doc: state.pronostici, per: new Map() };
+    const metti = (e, q) => { if (!e || !/\d\d:\d\d/.test(q || '')) return; const k = norm(e); if (!orari.per.has(k)) orari.per.set(k, new Set()); orari.per.get(k).add(String(q).slice(0, 16).replace('T', ' ')); };
+    for (const pr of Object.values(state.pronostici?.progetti || {})) for (const it of pr?.pronostici || []) { metti(it.evento, it.quando); for (const s of it.selezioni || []) metti(s.evento, s.quando); }
+  }
+  return [...(orari.per.get(norm(evento)) || [])].filter((q) => q.slice(0, 10) >= giorno).sort()[0] || '';
 }
 
 export function startPolling() {

@@ -117,6 +117,18 @@ export async function getJson(path, cfg = getConfig()) {
   return { data: JSON.parse(b64decode(j.content)), sha: j.sha };
 }
 
+// Un file che scrive la VM: { data, etag }, { same: true } se non e' cambiato dall'ultima volta (etag) o { missing: true }.
+export async function fetchFile(cfg, path, etag) {
+  const url = `${API}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${path}?ref=${encodeURIComponent(cfg.branch)}`;
+  const intestazioni = { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28' };
+  if (etag) intestazioni['If-None-Match'] = etag;
+  const res = await fetch(url, { headers: intestazioni, cache: 'no-store' });
+  if (res.status === 304) return { same: true };
+  if (res.status === 404) return { missing: true };
+  if (!res.ok) throw new Error(`${path}: ${res.status} ${res.statusText}${res.status === 401 ? ' (token non valido)' : ''}`);
+  return { data: await res.json(), etag: res.headers.get('ETag') };
+}
+
 export async function putJson(path, data, message, sha = null, cfg = getConfig()) {
   const body = { message, content: b64encode(JSON.stringify(data, null, 1)), branch: cfg.branch };
   if (sha) body.sha = sha;

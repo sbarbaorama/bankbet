@@ -1,0 +1,96 @@
+process.env.TZ = 'Europe/Rome';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as D from '../js/diretta.js';
+
+const gol = (t, min, extra = {}) => ({ type: { text: 'Goal' }, clock: { displayValue: min }, team: { id: t }, scoringPlay: true, athletesInvolved: [{ shortName: 'Rossi' }], ...extra });
+const ev = (id, casa, osp, date, nome, stato, clock, period, punti, { corner = [0, 0], details = [], comp = '' } = {}) => ({
+  id, date, competitions: [{ altGameNote: comp, details, status: { displayClock: clock, period, type: { name: nome, state: stato } },
+    competitors: [['home', casa, '1', 0], ['away', osp, '2', 1]].map(([homeAway, displayName, tid, k]) => ({ homeAway, score: String(punti[k]), team: { id: tid, displayName }, statistics: [{ name: 'wonCorners', displayValue: String(corner[k]) }] })) }],
+});
+const calcio = (...l) => D.daEspn({ events: l }, 'Calcio');
+const sera = '2026-12-29T19:45Z';
+const live = (punti, extra = {}, nome = 'STATUS_SECOND_HALF', clock = "60'", period = 2) => calcio(ev('9', 'Inter', 'Milan', sera, nome, 'in', clock, period, punti, extra))[0];
+const come = (selection, p, market = '') => { const a = D.andamento({ market, selection, status: 'pending' }, 'Inter - Milan', 'Calcio', p); return [a.stato, a.serve].filter(Boolean).join(' | '); };
+
+test('nomi: stessa squadra scritta in modi diversi, squadre diverse della stessa citta\'', () => {
+  for (const [a, b] of [['Inter', 'Internazionale'], ['Bayern München', 'Bayern Munich'], ['Sheffield Utd', 'Sheffield United'], ['QPR', 'Queens Park Rangers'], ['Beşiktaş', 'Besiktas'], ['Arsenal W', 'Arsenal Women']]) assert.ok(D.somiglia(a, b) >= 2, `${a} = ${b}`);
+  for (const [a, b] of [['Manchester City', 'Manchester United'], ['Arsenal', 'Arsenal W'], ['Barcelona', 'Barcelona II'], ['Sheffield Wednesday', 'Sheffield Utd']]) assert.equal(D.somiglia(a, b), 0, `${a} diverso da ${b}`);
+  assert.deepEqual(D.squadre('Inter – Milan'), ['Inter', 'Milan']); assert.deepEqual(D.squadre('Inter vs Milan'), ['Inter', 'Milan']); assert.equal(D.squadre('Multipla'), null);
+});
+
+test('trova: donne, giorno, orario e nomi lontani', () => {
+  const l = calcio(ev('1', 'Arsenal', 'Everton', sera, 'STATUS_SCHEDULED', 'pre', "0'", 0, [0, 0], { comp: "Women's Super League" }), ev('2', 'Arsenal', 'Everton', sera, 'STATUS_SCHEDULED', 'pre', "0'", 0, [0, 0]),
+    ev('3', 'Vitória de Guimaraes', 'Santa Clara', '2026-12-29T17:00Z', 'STATUS_SCHEDULED', 'pre', "0'", 0, [0, 0]));
+  const t = (x) => D.trova(l, { sport: 'Calcio', data: '2026-12-29', ...x })?.id;
+  assert.equal(t({ evento: 'Arsenal - Everton' }), 'espn:2'); assert.equal(t({ evento: 'Arsenal W - Everton W' }), 'espn:1');
+  assert.equal(t({ evento: 'Arsenal - Everton', data: '2026-12-27' }), undefined); assert.equal(t({ evento: 'Arsenal - Everton', data: '2026-12-30' }), undefined);
+  assert.equal(t({ evento: 'Arsenal - Everton', data: '2026-12-27', giorni: 3 }), 'espn:2');
+  assert.equal(t({ evento: 'Guimarães SC - Santa Clara', quando: '2026-12-29 18:00' }), 'espn:3');
+  assert.equal(t({ evento: 'Arsenal - Everton', sport: 'Basket' }), undefined);
+});
+
+test('andamento: per ora, sicuro e quanti gol servono', () => {
+  const p = live([1, 0], { corner: [4, 3] });
+  assert.equal(come('Over 0.5', p), 'won'); assert.equal(come('Over 2.5', p), 'no | servono 2 gol'); assert.equal(come('Under 2.5', p), 'si | cade con 2 gol'); assert.equal(come('Under 0.5', p), 'lost');
+  assert.equal(come('1', p), 'si | cade con 1 gol di Milan'); assert.equal(come('X', p, '1X2'), 'no | serve 1 gol di Milan'); assert.equal(come('2', p, 'Testa a testa'), 'no | servono 2 gol di Milan');
+  assert.equal(come('Goal', p), 'no | serve 1 gol di Milan'); assert.equal(come('Goal', live([0, 0])), 'no | serve un gol per parte'); assert.equal(come('Multigol 2-4', p), 'no | serve 1 gol');
+  assert.equal(come('2-1/3-1', live([3, 2])), 'lost'); assert.equal(come('Casa segna', p), 'won'); assert.equal(come('1 rimborso se pari', live([1, 1])), 'pari | cade con 1 gol'.replace('cade con', 'serve'));
+  assert.equal(come('Over 9.5', p, 'Corner'), 'no | mancano 3 corner'); assert.equal(come('Under 9.5 corner', p), 'si | cade con altri 3 corner'); assert.equal(come('Over 6.5', p, 'Corner'), 'won');
+  assert.equal(come('Over 4.5', p, 'Cartellini'), 'ignoto'); assert.equal(come('Inter', p, 'Prossimo gol'), 'ignoto');
+  assert.equal(come('Over 2.5', undefined), 'attesa');
+});
+
+test('primo tempo, fine partita e supplementari', () => {
+  assert.equal(come('Over 0.5 1T', live([0, 0], {}, 'STATUS_FIRST_HALF', "20'", 1)), 'no | serve 1 gol'); assert.equal(come('Over 0.5 1T', live([1, 0], {}, 'STATUS_FIRST_HALF', "20'", 1)), 'won');
+  assert.equal(come('Over 0.5 1T', live([1, 0], { details: [gol('1', "50'")] })), 'lost'); assert.equal(come('Over 0.5', live([1, 0], { details: [gol('1', "45'+2'")] }), 'Primo tempo'), 'won'); assert.equal(come('Over 0.5 1T', live([1, 0])), 'ignoto');
+  const fine = calcio(ev('9', 'Inter', 'Milan', sera, 'STATUS_FULL_TIME', 'post', "90'", 2, [1, 1]))[0];
+  assert.equal(come('X', fine), 'won'); assert.equal(come('Over 2.5', fine), 'lost');
+  const sup = (details) => calcio(ev('9', 'Inter', 'Milan', sera, 'STATUS_FINAL_AET', 'post', "120'", 4, [2, 1], { details }))[0];
+  const p = sup([gol('1', "10'"), gol('2', "80'"), gol('1', "105'")]);
+  assert.deepEqual([p.punti, p.finale], [[1, 1], [2, 1]]); assert.equal(come('X', p), 'won'); assert.equal(come('X', sup([])), 'ignoto');
+  assert.equal(come('1', calcio(ev('9', 'Inter', 'Milan', sera, 'STATUS_POSTPONED', 'post', "0'", 0, [0, 0]))[0]), 'stop');
+});
+
+test('basket: vincente, over e riferimento della partita', () => {
+  const l = D.daEspn({ events: [ev('77', 'Dallas Mavericks', 'Miami Heat', '2026-12-30T01:00Z', 'STATUS_IN_PROGRESS', 'in', '5:12', 3, [80, 75])] }, 'Basket');
+  assert.equal(l[0].momento, '3° quarto 5:12');
+  const p = D.trova(l, { evento: 'Dallas Mavericks - Miami Heat', sport: 'Basket', data: '2026-12-29' }); assert.equal(p.id, 'espn:77'); assert.equal(D.trova(l, { evento: 'x', ref: 'bb:espn-77' }).id, 'espn:77');
+  const c = (selection, market = 'Over/Under') => { const a = D.andamento({ market, selection }, 'Dallas Mavericks - Miami Heat', 'Basket', p); return `${a.stato} | ${a.serve}`; };
+  assert.equal(c('Miami Heat vincente (incl. suppl.)', 'Testa a testa'), 'no | sotto di 5'); assert.equal(c('Over 220.5'), 'no | mancano 66 punti'); assert.equal(c('Over 150.5'), 'won | '); assert.equal(c('Under 220.5'), 'si | regge altri 65 punti');
+});
+
+test('dati della VM: minuto, primo tempo, dato vecchio', () => {
+  const doc = { giorno: '2026-12-29', aggiornato: '2026-12-29 21:00', partite: [{ id: 5, quando: '2026-12-29 20:00', partita: 'Masr - Smouha SC', stato: '2T', minuto: 52, gol: [1, 0], pt: [1, 0], letta: '21:00' }] };
+  const [p] = D.daVm(doc, new Date(2026, 11, 29, 21, 5).getTime());
+  assert.deepEqual([p.momento, p.fase, p.vecchia, p.tempo], ["52'", 'gioco', false, [1, 0]]); assert.equal(D.daVm(doc, new Date(2026, 11, 29, 21, 30).getTime())[0].vecchia, true); assert.deepEqual(D.daVm(null), []);
+});
+
+const due = calcio(ev('1', 'Inter', 'Milan', sera, 'STATUS_SECOND_HALF', 'in', "60'", 2, [2, 0]), ev('2', 'Roma', 'Lazio', sera, 'STATUS_SECOND_HALF', 'in', "60'", 2, [0, 0]), ev('3', 'Napoli', 'Torino', '2026-12-29T21:00Z', 'STATUS_SCHEDULED', 'pre', "0'", 0, [0, 0]));
+const base = { id: 'b', date: '2026-12-29', sport: 'Calcio', status: 'pending', stake: 2 };
+const leg = (event, selection, odds) => ({ event, market: '', selection, odds, status: 'pending' });
+
+test('valuta: singola, multipla e quanto torna se finisse adesso', () => {
+  const v = (b) => { const r = D.valuta({ ...base, ...b }, due); return [r.stato, r.incasso]; };
+  assert.deepEqual(v({ event: 'Inter - Milan', selection: '1', market: '1X2', odds: 1.8 }), ['si', 3.6]); assert.deepEqual(v({ event: 'Inter - Milan', selection: 'Over 1.5', odds: 1.5 }), ['won', 3]);
+  assert.deepEqual(v({ odds: 3, legs: [leg('Inter - Milan', '1', 1.5), leg('Roma - Lazio', 'X', 2)] }), ['si', 6]); assert.deepEqual(v({ odds: 3, legs: [leg('Inter - Milan', '1', 1.5), leg('Roma - Lazio', '1', 2)] }), ['no', 0]);
+  assert.deepEqual(v({ odds: 3, legs: [leg('Inter - Milan', '1', 1.5), leg('Napoli - Torino', '1', 2)] }), ['corso', null]); assert.deepEqual(v({ odds: 3, legs: [leg('Inter - Milan', 'Under 1.5', 1.5), leg('Napoli - Torino', '1', 2)] }), ['lost', 0]);
+  assert.deepEqual(v({ event: 'Napoli - Torino', selection: '1', odds: 2 }), ['attesa', null]); assert.deepEqual(v({ event: 'Inter - Milan', selection: '1', odds: 1.8, freebet: true }).map((x) => (typeof x === 'number' ? Math.round(x * 100) : x)), ['si', 160]);
+});
+
+test('valuta: sistema a coppie, la scommessa salvata non cambia', () => {
+  const X = (event) => ({ event, quando: '2026-12-29 20:45', score: '', esiti: [{ market: '1X2', selection: 'X', odds: 3, status: 'pending' }] });
+  const b = { ...base, sistema: { colonna: 1, taglia: 2, partite: [X('Inter - Milan'), X('Roma - Lazio'), { ...X('Napoli - Torino'), quando: '2026-12-29 22:00' }] } }, prima = JSON.stringify(b);
+  assert.deepEqual([D.valuta(b, due).stato, D.valuta(b, due).incasso], ['corso', null]);
+  const tre = [...due.slice(0, 2), ...calcio(ev('3', 'Napoli', 'Torino', '2026-12-29T21:00Z', 'STATUS_FULL_TIME', 'post', "90'", 2, [1, 1]))];
+  assert.deepEqual([D.valuta(b, tre).stato, D.valuta(b, tre).incasso], ['si', 9]); assert.equal(JSON.stringify(b), prima);
+});
+
+test('daSeguire e perPartita: la stessa partita una volta sola', () => {
+  const adesso = new Date(2026, 11, 29, 21, 0);
+  const l = D.daSeguire([base, { ...base, id: 'vecchia', date: '2026-12-20' }, { ...base, id: 'chiusa', status: 'won', settledDate: '2026-12-29' }, { ...base, id: 'ieri', status: 'won', settledDate: '2026-12-28' }, { ...base, id: 'domani', date: '2026-12-30' }], adesso);
+  assert.deepEqual(l.map((x) => [x.b.id, x.domani]), [['b', false], ['chiusa', false], ['domani', true]]);
+  const v = [{ ...base, id: '1', event: 'Inter - Milan', selection: 'Over 2.5', market: 'Over/Under', odds: 2 }, { ...base, id: '2', odds: 4, legs: [leg('Inter - Milan', '1', 1.5), leg('Napoli - Torino', '1', 2)] }, { ...base, id: '3', event: 'Inter - Milan', selection: 'Over 2,5', market: 'Over/Under', odds: 2 }].map((b) => D.valuta(b, due));
+  const p = D.perPartita(v);
+  assert.deepEqual(p.map((e) => [e.evento, e.peso, e.picks.map((x) => x.bets.size)]), [['Inter - Milan', 0, [2, 1]], ['Napoli - Torino', 1, [1]]]);
+});
