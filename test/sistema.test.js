@@ -100,6 +100,14 @@ test('link: il sistema arriva con partite, pronostici, quote stimate e puntata a
   assert.equal(fromParams(new URLSearchParams({ sis: 'boh' })).sistema, undefined);
 });
 
+test('8 pareggi a gruppi di 4: 70 colonne, persa solo con 5 pareggi mancati', () => {
+  const s = (vinti, persi) => ({ colonna: 0.1, taglia: 4, partite: Array.from({ length: 8 }, (_, k) => p(`P${k} - Q`, e('X', 3, k < vinti ? 'won' : k < vinti + persi ? 'lost' : 'pending', '1X2'))) });
+  assert.deepEqual([SIS.colonne(s(0, 0)), SIS.spesa(s(0, 0)), SIS.descrizione(s(0, 0))], [70, 7, '8 partite · a gruppi di 4 · 70 colonne']);
+  assert.deepEqual([s(3, 4), s(3, 5), s(5, 3)].map(SIS.stato), ['pending', 'lost', 'won']);
+  assert.equal(SIS.colonneVinte(s(5, 3)), 5);
+  vicino(SIS.incasso(s(5, 3)), 0.1 * 5 * 81);
+});
+
 test('a coppie: colonne, stato e incasso uguali al conto coppia per coppia', () => {
   const s = (...stati) => ({ colonna: 0.5, taglia: 2, partite: stati.map((x, k) => p(`P${k} - Q`, e('X', [3, 3.2, 3.4, 3.5][k], x, '1X2'))) });
   const aperto = s('pending', 'pending', 'pending', 'pending');

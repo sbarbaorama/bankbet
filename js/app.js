@@ -916,7 +916,7 @@ function openBet(id, preset = {}) {
       <div class="full" id="sisBox" ${isSis ? '' : 'hidden'}>
         <div class="sis">${(isSis ? b.sistema.partite : [{}, {}]).map(sisPartita).join('')}</div>
         <button type="button" class="btn small" data-sis-partita>+ Partita</button>
-        <label class="field sis-t">Partite in ogni colonna<select name="taglia">${[...new Set(['', 2, 3, b.sistema?.taglia || ''])].map((t) => `<option value="${t}" ${(b.sistema?.taglia || '') === t ? 'selected' : ''}>${t === '' ? 'Tutte' : t === 2 ? '2 (a coppie)' : t}</option>`).join('')}</select></label>
+        <label class="field sis-t">Partite in ogni colonna<select name="taglia">${[...new Set(['', 2, 3, 4, 5, b.sistema?.taglia || ''])].map((t) => `<option value="${t}" ${(b.sistema?.taglia || '') === t ? 'selected' : ''}>${t === '' ? 'Tutte' : t === 2 ? '2 (a coppie)' : t}</option>`).join('')}</select></label>
         <p class="hint">Scrivi il risultato finale e gli esiti si segnano da soli; i corner si segnano a mano.</p>
       </div>
       ${choiceField('Mercato', 'market', listOf('markets'), isMulti || isSis ? defaultOf('markets') : b.market ?? '', 'Scrivi il mercato', 'single')}
