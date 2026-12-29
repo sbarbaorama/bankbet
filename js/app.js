@@ -870,7 +870,7 @@ function sisPartita(p = {}) {
 function readSistema(f) {
   const val = (el, k) => el.querySelector(`[data-sis="${k}"]`).value.trim();
   return {
-    colonna: num(f.colonna.value) || 0,
+    colonna: num(f.colonna.value) || 0, ...(+f.taglia.value ? { taglia: +f.taglia.value } : {}),
     partite: $$('.sis-p', f).map((p) => ({
       event: val(p, 'event'), quando: p.dataset.quando, score: val(p, 'score'),
       esiti: $$('.sis-es', p).map((e) => ({
@@ -916,6 +916,7 @@ function openBet(id, preset = {}) {
       <div class="full" id="sisBox" ${isSis ? '' : 'hidden'}>
         <div class="sis">${(isSis ? b.sistema.partite : [{}, {}]).map(sisPartita).join('')}</div>
         <button type="button" class="btn small" data-sis-partita>+ Partita</button>
+        <label class="field sis-t">Partite in ogni colonna<select name="taglia">${[...new Set(['', 2, 3, b.sistema?.taglia || ''])].map((t) => `<option value="${t}" ${(b.sistema?.taglia || '') === t ? 'selected' : ''}>${t === '' ? 'Tutte' : t === 2 ? '2 (a coppie)' : t}</option>`).join('')}</select></label>
         <p class="hint">Scrivi il risultato finale e gli esiti si segnano da soli; i corner si segnano a mano.</p>
       </div>
       ${choiceField('Mercato', 'market', listOf('markets'), isMulti || isSis ? defaultOf('markets') : b.market ?? '', 'Scrivi il mercato', 'single')}
@@ -1120,7 +1121,7 @@ function openBet(id, preset = {}) {
     return [SIS.descrizione(s),
       st === 'pending' ? `incasso massimo ${money(SIS.incassoMassimo(s, !!fd.freebet))}, sommando le colonne che possono vincere insieme · colonna migliore ${money(SIS.colonnaMigliore(s, !!fd.freebet))} (la vincita massima che indica Sisal)`
         : st === 'won' ? `${vinteTesto(s)}, incasso ${money(SIS.incasso(s, !!fd.freebet))}`
-          : st === 'lost' ? 'in una partita sono persi tutti i pronostici: nessuna colonna vinta' : '',
+          : st === 'lost' ? 'troppe partite senza un pronostico vinto: nessuna colonna vinta' : '',
       stimate ? 'alcune quote sono stimate (bordo giallo): scrivi quelle vere' : ''].filter(Boolean).join(' · ');
   }
   let lastSuggest = null;

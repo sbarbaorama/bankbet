@@ -3,7 +3,7 @@
 // Formato del link (tutti i parametri sono facoltativi):
 //   https://sbarbaorama.github.io/bankbet/#new?src=totalcorner&ev=Inter%20-%20Milan&comp=Serie%20A
 //     &sport=Calcio&mkt=Prossimo%20gol&sel=Inter&odds=1.85&prob=62.5&date=2026-10-19&tags=live&note=...&book=Snai
-//     Sistema: sis=[{"e":evento,"q":inizio,"p":[{"m":mercato,"s":scelta,"o":quota,"x":1 se la quota e' stimata}]}] e col=euro a colonna
+//     Sistema: sis=[{"e":evento,"q":inizio,"p":[{"m":mercato,"s":scelta,"o":quota,"x":1 se la quota e' stimata}]}] col=euro a colonna, su=partite in ogni colonna
 //     &ref=tc:12345   riferimento della partita (bw:, tc:, bb:, vb:; nelle multiple anche per selezione): serve alla VM per chiudere da sola la scommessa
 
 const clip = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -50,7 +50,7 @@ export function fromParams(params) {
       }
     }
   } catch { /* parametro non valido: ignorato */ }
-  // Sistema: sis=[{"e":evento,"q":inizio,"p":[{"m":mercato,"s":scelta,"o":quota,"x":1}, ...]}, ...], col = euro a colonna
+  // Sistema: sis=[{"e":evento,"q":inizio,"p":[{"m":mercato,"s":scelta,"o":quota,"x":1}, ...]}, ...], col = euro a colonna, su = partite in ogni colonna (tutte se manca)
   try {
     const raw = JSON.parse(g('sis') || 'null');
     if (Array.isArray(raw)) {
@@ -60,7 +60,8 @@ export function fromParams(params) {
           market: clip(l.m, 60), selection: clip(l.s, 120), odds: numOrEmpty(l.o) > 1 ? numOrEmpty(l.o) : '', stimata: !!l.x, status: 'pending',
         })).filter((l) => l.selection),
       })).filter((p) => p.event && p.esiti.length);
-      if (partite.length >= 2) preset.sistema = { colonna: numOrEmpty(g('col')), partite };
+      const su = Math.trunc(numOrEmpty(g('su')) || 0);
+      if (partite.length >= 2) preset.sistema = { colonna: numOrEmpty(g('col')), ...(su >= 2 && su < partite.length ? { taglia: su } : {}), partite };
     }
   } catch { /* parametro non valido: ignorato */ }
   for (const k of Object.keys(preset)) if (preset[k] === '') delete preset[k];
