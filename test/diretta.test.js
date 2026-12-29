@@ -123,3 +123,9 @@ test('pallavolo in una schedina: riferimento, incasso e parita\'', () => {
   assert.equal(D.valuta({ ...b, ref: '' }, [], [vb('First set', [0, 0], [[4, 4]])]).stato, 'corso');
   assert.equal(D.valuta({ ...b, ref: 'vb:99' }, [], [vb('First set', [0, 0], [[4, 4]])]).stato, 'attesa');
 });
+
+test('perPartita: un pronostico e\' di prova solo se non sta in nessuna scommessa vera', () => {
+  const b = (id, prova) => D.valuta({ id, prova, date: '2026-12-29', sport: 'Calcio', status: 'pending', event: 'Inter - Milan', market: '1X2', selection: '1', odds: 2, stake: 1 }, [live([1, 0])]);
+  const p = (...l) => D.perPartita(l)[0].picks[0].prova;
+  assert.deepEqual([p(b('a', true)), p(b('a', true), b('b')), p(b('b'), b('a', true))], [true, false, false]);
+});

@@ -2,7 +2,7 @@
 //
 // Fonti: ESPN (calcio e NBA, letta dal browser senza chiave: punteggio, minuto, corner, marcatori), live.json, che la VM
 // scrive ogni 5 minuti (betting_max/core/live.py) e copre campionati che ESPN non ha, e live_volley.json per la pallavolo
-// (betting_max/volleybet/live.py, ogni 2 minuti). Tutte diventano "partite":
+// (betting_max/volleybet/live.py, ogni 5 minuti). Tutte diventano "partite":
 //   { id, sport, casa, osp, comp, inizio: ms, fase: 'pre'|'gioco'|'fine'|'stop', momento, punti: [casa, osp], corner, tempo: gol del 1° tempo,
 //     primo: true finche' il primo tempo non e' finito, novanta: false se dopo i supplementari non si conosce il punteggio al 90', eventi, fonte }
 // Nella pallavolo punti = set vinti e parziali = punti di ogni set, l'ultimo e' quello in corso.
@@ -366,8 +366,8 @@ export function perPartita(valutate) {
     const e = m.get(k);
     for (const { pick, live } of g.picks) {
       const c = `${norm(pick.market)}|${norm(String(pick.selection).replace(/[.,]/g, 'p'))}`, x = e.picks.get(c);
-      if (!x) e.picks.set(c, { pick, live, bets: new Set([v.bet.id]) });
-      else { x.bets.add(v.bet.id); if (live.certo && !x.live.certo) x.live = live; }
+      if (!x) e.picks.set(c, { pick, live, bets: new Set([v.bet.id]), prova: !!v.bet.prova });
+      else { x.bets.add(v.bet.id); x.prova &&= !!v.bet.prova; if (live.certo && !x.live.certo) x.live = live; }
     }
   }
   const peso = (e) => (e.partita?.fase === 'gioco' ? 0 : !e.partita || e.partita.fase === 'pre' ? ([...e.picks.values()].every((x) => x.live.certo) ? 3 : 1) : e.partita.fase === 'stop' ? 2 : 3);

@@ -116,9 +116,9 @@ function nomePick(pick) {
   return /^(1|x|2)$/i.test(s) ? `Segno ${s.toUpperCase()}` : s;
 }
 
-function rigaPick({ pick, live, bets }) {
+function rigaPick({ pick, live, bets, prova }) {
   const { esc, fmtOdds } = deps, [segno, testo] = PICK[live.stato] || PICK.ignoto;
-  return `<li class="lv-pick ${live.stato}"><span class="segno" aria-hidden="true">${segno}</span><span class="nome">${esc(nomePick(pick))}${+pick.odds > 1 ? ` <i>${fmtOdds(pick.odds)}</i>` : ''}${bets?.size > 1 ? ` <small>in ${bets.size} schedine</small>` : ''}</span><span class="come">${testo}${live.serve ? `<small>${esc(live.serve)}</small>` : ''}</span></li>`;
+  return `<li class="lv-pick ${live.stato}"><span class="segno" aria-hidden="true">${segno}</span><span class="nome">${esc(nomePick(pick))}${+pick.odds > 1 ? ` <i>${fmtOdds(pick.odds)}</i>` : ''}${bets?.size > 1 ? ` <small>in ${bets.size} schedine</small>` : ''}${prova ? ' <small>di prova</small>' : ''}</span><span class="come">${testo}${live.serve ? `<small>${esc(live.serve)}</small>` : ''}</span></li>`;
 }
 
 function cartaPartita(e) {
@@ -164,7 +164,9 @@ function cartaBet(v) {
 
 export function render(view) {
   const lista = calcola(), { money } = deps;
-  const attive = lista.filter((v) => !v.bet.status || v.bet.status === 'pending'), eventi = D.perPartita(lista);
+  // le schedine di prova (bet.prova, i piani di Pronos) si seguono ma non contano nei soldi
+  const vere = lista.filter((v) => !v.bet.prova), prove = lista.filter((v) => v.bet.prova);
+  const attive = vere.filter((v) => !v.bet.status || v.bet.status === 'pending'), eventi = D.perPartita(lista);
   const inGioco = eventi.filter((e) => e.partita?.fase === 'gioco').length;
   const puntata = attive.reduce((a, v) => a + (v.bet.freebet ? 0 : +v.bet.stake || 0), 0);
   const chiare = attive.filter((v) => v.incasso != null), seFinisse = chiare.reduce((a, v) => a + v.incasso, 0);
@@ -173,7 +175,7 @@ export function render(view) {
   const gruppo = (titolo, l, fn) => (l.length ? `<section class="stack" style="gap:8px"><div class="sec-head"><h3>${titolo} · ${l.length}</h3></div>${l.map(fn).join('')}</section>` : '');
   const ordine = { no: 0, si: 1, corso: 2, attesa: 3 };
   const aperte = attive.filter((v) => !['won', 'lost', 'void'].includes(v.stato)).sort((a, b) => ordine[a.stato] - ordine[b.stato]);
-  const decise = lista.filter((v) => !aperte.includes(v));
+  const decise = vere.filter((v) => !aperte.includes(v));
   view.innerHTML = `<div class="stack lv">
     <div class="spread"><h1>Le tue partite in diretta</h1><span class="hint" role="status">${errore ? 'Risultati non raggiungibili, riprovo' : quandoLetto} <button type="button" class="btn small" data-action="live-aggiorna">Aggiorna</button></span></div>
     ${deps.contoSeg()}
@@ -185,7 +187,7 @@ export function render(view) {
     <div class="seg lv-vista" role="group" aria-label="Cosa mostrare">${[['partite', 'Partite'], ['schedine', 'Schedine']].map(([k, l]) => `<button type="button" class="${ui.vista === k ? 'on' : ''}" data-action="live-vista" data-vista="${k}" aria-pressed="${ui.vista === k}">${l}</button>`).join('')}</div>
     <div class="lv-cols" data-vista="${ui.vista}">
       <div class="lv-partite stack">${gruppo('In gioco', eventi.filter((e) => e.peso === 0), cartaPartita)}${gruppo('Da giocare', eventi.filter((e) => e.peso === 1), cartaPartita)}${gruppo('Rinviate o sospese', eventi.filter((e) => e.peso === 2), cartaPartita)}${gruppo('Finite', eventi.filter((e) => e.peso === 3), cartaPartita)}</div>
-      <div class="lv-schedine stack">${gruppo('Schedine aperte', aperte, cartaBet)}${gruppo('Schedine decise', decise, cartaBet)}</div>
+      <div class="lv-schedine stack">${gruppo('Schedine aperte', aperte, cartaBet)}${gruppo('Schedine decise', decise, cartaBet)}${gruppo('Di prova, senza soldi veri', prove, cartaBet)}</div>
     </div>
     <p class="hint">${deps.chiusura}</p>`
     : '<div class="empty">Nessuna scommessa in corso per oggi. Quando ne registri una, qui trovi la partita con il punteggio e come sta andando il tuo pronostico.</div>'}
