@@ -194,7 +194,7 @@ function renderTutte(view) {
   view.innerHTML = `<div class="stack lv">${testata('Tutte le partite')}
     <div class="lv-filtri">${scelta('fase', FASI.map(([k, l]) => [k, l, conta(k, ui.sport)]), 'Fase della partita')}${sport.length > 1 || ui.sport ? scelta('sport', [['', 'Tutti'], ...sport.map((s) => [s, s])], 'Sport') : ''}</div>
     ${gruppi.map((g) => `<section class="stack" style="gap:8px"><div class="sec-head"><h3>${esc(NOMI[g.comp] || g.comp)}${g.sport === 'Calcio' || g.comp === 'NBA' ? '' : ` (${g.sport.toLowerCase()})`} · ${g.partite.length}</h3></div><div class="lv-griglia">${g.partite.map((p) => cartaPartita({ partita: p, evento: '', inizio: p.inizio, giocata: ids.has(p.id) })).join('')}</div></section>`).join('') || `<div class="empty">${ultimo ? VUOTO[ui.fase] : 'Sto leggendo i risultati…'}</div>`}
-    <p class="hint">Calcio di tutto il mondo e NBA da ESPN, ogni 20 secondi; mancano alcuni campionati minori. Pallavolo e altri campionati di calcio dalla VM, più di rado: l'ora della lettura è scritta sotto il punteggio.</p>
+    <p class="hint">Calcio di tutto il mondo e NBA da ESPN, ogni 20 secondi; mancano alcuni campionati minori. Altri campionati di calcio dalla VM, ogni 5 minuti. Pallavolo: solo le partite giocate o in un piano di prova, perché le chiamate sono limitate.</p>
   </div>`;
 }
 
