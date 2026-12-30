@@ -129,3 +129,28 @@ test('perPartita: un pronostico e\' di prova solo se non sta in nessuna scommess
   const p = (...l) => D.perPartita(l)[0].picks[0].prova;
   assert.deepEqual([p(b('a', true)), p(b('a', true), b('b')), p(b('b'), b('a', true))], [true, false, false]);
 });
+
+// 29/12/2026: in una multipla mista la pallavolo Madalena - Sporting CP (ore 22) mostrava il punteggio del calcio Benfica - Sporting CP.
+test('multipla mista: la pallavolo non prende il punteggio del calcio', () => {
+  const partite = calcio(ev('5', 'Benfica', 'Sporting CP', '2026-12-29T21:00Z', 'STATUS_FIRST_HALF', 'in', "30'", 1, [0, 1]), ev('6', 'Wrexham', 'Blackburn Rovers', '2026-12-29T19:45Z', 'STATUS_FULL_TIME', 'post', "90'", 2, [0, 1]));
+  const leg = (event, market, selection, extra = {}) => ({ event, market, selection, odds: 1.2, status: 'pending', ref: '', ...extra });
+  const bet = (...legs) => ({ id: 'm', date: '2026-12-29', sport: 'Misto', odds: 1.46, stake: 5, status: 'lost', settledDate: '2026-12-29', legs });
+  const e = D.elenco();
+  e.metti('Madalena - Sporting CP', '2026-12-29T22:00', 'Pallavolo');
+  e.metti('Benfica - Sporting CP', '2026-12-29T22:00', 'Calcio'); e.metti('Benfica - Sporting CP', '2026-12-29T19:00', 'Pallavolo');
+  const volley = [{ id: 'vb:1', sport: 'Pallavolo', casa: 'Madalena', osp: 'Sporting CP', inizio: Date.parse('2026-12-29T21:00Z'), fase: 'gioco', punti: [0, 1], parziali: [[19, 25], [3, 5]], oltre: false }];
+  const mia = [leg('Wrexham - Blackburn', 'Doppia chance', '1X'), leg('Madalena - Sporting CP', 'Testa a testa', 'Sporting CP')];
+  const v = D.valuta(bet(...mia), partite, [], e.orario, e.sport);
+  assert.deepEqual(v.gambe.map((g) => [g.partita?.id, g.sport]), [['espn:6', 'Calcio'], [undefined, 'Pallavolo']]);
+  assert.equal(D.perPartita([v]).find((x) => /Madalena/.test(x.evento)).sport, 'Pallavolo');
+  assert.equal(D.valuta(bet(...mia), partite, volley, e.orario, e.sport).gambe[1].partita.id, 'vb:1');
+  // l'orario si conosce ma lo sport no, o la stessa sfida c'e' in tutti e due gli sport
+  assert.equal(D.valuta(bet(...mia), partite, [], e.orario).gambe[1].partita, null);
+  const derby = (x) => D.valuta(bet(mia[0], leg('Benfica - Sporting CP', ...x)), partite, [], e.orario, e.sport).gambe[1];
+  assert.equal(derby(['Testa a testa', 'Sporting CP']).partita, null);
+  assert.equal(derby(['1X2', 'Sporting CP']).partita.id, 'espn:5');
+  assert.equal(derby(['Totale set', 'Under 3.5 set']).partita, null);
+  assert.equal(derby(['Testa a testa', 'Sporting CP', { sport: 'Pallavolo' }]).quando, '2026-12-29 19:00');
+  // anche nello stesso sport, l'altra squadra deve somigliare
+  assert.equal(D.trova(partite, { evento: 'Madalena - Sporting CP', sport: 'Calcio', data: '2026-12-29', quando: '2026-12-29 22:00' }), null);
+});

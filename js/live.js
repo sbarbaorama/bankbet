@@ -5,7 +5,7 @@ import * as D from './diretta.js';
 
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const OGNI = 20000, LENTO = 120000, VM_OGNI = 60000;
-let deps = null;                 // { esc, money, fmtOdds, getBets, orario, rerender, isActive, statuses, contoSeg, leggiFile, chiusura }
+let deps = null;                 // { esc, money, fmtOdds, getBets, orario, sport, rerender, isActive, statuses, contoSeg, leggiFile, chiusura }
 let timer = null, corre = false;
 const fonti = new Map();         // chiave -> { partite, letto, errore }
 const vm = { 'live.json': { doc: null, letto: 0 }, 'live_volley.json': { doc: null, letto: 0 } };
@@ -57,7 +57,7 @@ const partite = () => {
 // Tutte le scommesse da mostrare. Prima ESPN; per le partite che non ha, i risultati della VM.
 export function calcola(bets = deps.getBets(), adesso = new Date()) {
   const espn = partite(), dallaVm = [...D.daVm(vm['live.json'].doc, adesso.getTime()), ...D.daVolley(vm['live_volley.json'].doc, adesso.getTime())];
-  return D.daSeguire(bets, adesso).map(({ b, domani }) => ({ v: D.valuta(b, espn, dallaVm, deps.orario), domani }))
+  return D.daSeguire(bets, adesso).map(({ b, domani }) => ({ v: D.valuta(b, espn, dallaVm, deps.orario, deps.sport), domani }))
     .filter(({ v, domani }) => !domani || v.gambe.some((g) => g.partita)).map(({ v }) => v);
 }
 

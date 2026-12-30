@@ -36,13 +36,13 @@ export function fromParams(params) {
   };
   const date = isoDate(g('date'));
   if (date) preset.date = date;
-  // Multipla: legs=[{"e":evento,"m":mercato,"s":scelta,"o":quota}, ...]
+  // Multipla: legs=[{"e":evento,"m":mercato,"s":scelta,"o":quota,"sp":sport se la multipla e' mista}, ...]
   try {
     const raw = JSON.parse(g('legs') || 'null');
     if (Array.isArray(raw)) {
       const legs = raw.slice(0, 20).map((l) => ({
         event: clip(l.e, 120), market: clip(l.m, 60), selection: clip(l.s, 80),
-        odds: numOrEmpty(l.o) > 1 ? numOrEmpty(l.o) : '', status: 'pending', ref: clip(l.r, 60),
+        odds: numOrEmpty(l.o) > 1 ? numOrEmpty(l.o) : '', status: 'pending', ref: clip(l.r, 60), ...(l.sp ? { sport: clip(l.sp, 40) } : {}),
       })).filter((l) => l.event || l.selection);
       if (legs.length >= 2) {
         preset.legs = legs;

@@ -9,6 +9,7 @@ import * as sync from './sync.js';
 import * as SG from './signals.js';
 import * as LAB from './laboratorio.js';
 import { raggruppa, senzaMercati } from './mercati.js';
+import { elenco } from './diretta.js';
 
 const CACHE_KEY = 'bankbet.segnali.v1';
 const SEEN_KEY = 'bankbet.segnali.visti';
@@ -76,16 +77,17 @@ export async function load() {
   if (deps?.isActive()) deps.rerender();
 }
 
-// Orario di inizio di una partita ("AAAA-MM-GG HH:MM") dai pronostici della VM, il primo dal giorno della scommessa; '' se non c'e'.
-let orari = { doc: null, per: new Map() };
-export function orario(evento, giorno) {
-  if (orari.doc !== state.pronostici) {
-    orari = { doc: state.pronostici, per: new Map() };
-    const metti = (e, q) => { if (!e || !/\d\d:\d\d/.test(q || '')) return; const k = norm(e); if (!orari.per.has(k)) orari.per.set(k, new Set()); orari.per.get(k).add(String(q).slice(0, 16).replace('T', ' ')); };
-    for (const pr of Object.values(state.pronostici?.progetti || {})) for (const it of pr?.pronostici || []) { metti(it.evento, it.quando); for (const s of it.selezioni || []) metti(s.evento, s.quando); }
+// Orario e sport di una partita dai pronostici della VM, il primo dal giorno della scommessa; '' se non ci sono (js/diretta.js, elenco).
+let note = { doc: null, l: elenco() };
+function conosciute() {
+  if (note.doc !== state.pronostici) {
+    note = { doc: state.pronostici, l: elenco() };
+    for (const pr of Object.values(state.pronostici?.progetti || {})) for (const it of pr?.pronostici || []) { note.l.metti(it.evento, it.quando, it.sport); for (const s of it.selezioni || []) note.l.metti(s.evento, s.quando, it.sport); }
   }
-  return [...(orari.per.get(norm(evento)) || [])].filter((q) => q.slice(0, 10) >= giorno).sort()[0] || '';
+  return note.l;
 }
+export const orario = (evento, giorno, sport) => conosciute().orario(evento, giorno, sport);
+export const sport = (evento, giorno) => conosciute().sport(evento, giorno);
 
 export function startPolling() {
   if (timer) return;
