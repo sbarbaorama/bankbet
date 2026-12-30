@@ -56,6 +56,41 @@ export function squadre(evento) {
 const giornoMs = (iso) => { const m = /^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d))?/.exec(String(iso ?? '')); return m ? new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)).getTime() : NaN; };
 export const inizioMs = giornoMs;
 
+// ---------- sport e orario di ogni partita giocata ----------
+// Orari e sport delle partite conosciute (i pronostici della VM). La stessa sfida puo' esserci in due sport: Benfica - Sporting CP
+// e' una partita di calcio e una di pallavolo.
+export function elenco() {
+  const per = new Map();
+  const dal = (evento, giorno) => (per.get(norm(evento)) || []).filter((x) => x.quando.slice(0, 10) >= giorno).sort((a, b) => a.quando.localeCompare(b.quando));
+  return {
+    metti(evento, quando, sport = '') {
+      if (!evento || !/\d\d:\d\d/.test(quando || '')) return;
+      const k = norm(evento);
+      if (!per.has(k)) per.set(k, []);
+      per.get(k).push({ quando: String(quando).slice(0, 16).replace('T', ' '), sport: /misto/i.test(sport || '') ? '' : norm(sport) });
+    },
+    // "AAAA-MM-GG HH:MM" della prima dal giorno della scommessa, '' se non si conosce
+    orario: (evento, giorno, sport = '') => dal(evento, giorno).find((x) => !sport || !x.sport || x.sport === norm(sport))?.quando || '',
+    // '' se non si conosce o se quel giorno la stessa sfida c'e' in due sport
+    sport(evento, giorno) {
+      const l = dal(evento, giorno), s = new Set(l.filter((x) => x.quando.slice(0, 10) === l[0].quando.slice(0, 10) && x.sport).map((x) => x.sport));
+      return s.size === 1 ? SPORT[[...s][0]] || '' : '';
+    },
+  };
+}
+
+const SPORT = { calcio: 'Calcio', basket: 'Basket', pallavolo: 'Pallavolo' };
+const DA_REF = { bw: 'Calcio', tc: 'Calcio', bb: 'Basket', vb: 'Pallavolo' };
+// Lo sport di una partita della schedina: in una multipla mista ogni selezione ha il suo. '' se non si riesce a sapere.
+export function sportDi(g, b, conosciuto = '') {
+  const certo = g.sport || DA_REF[/^(\w\w):/.exec(g.ref || '')?.[1]] || (/misto/i.test(b.sport || '') ? '' : b.sport) || conosciuto;
+  if (certo) return SPORT[norm(certo)] || certo;
+  const t = g.picks.map((p) => `${p.market} ${p.selection}`).join(' ');
+  if (/\bset\b/i.test(t)) return 'Pallavolo';
+  if (/suppl/i.test(t)) return 'Basket';
+  return /1x2|doppia chance|corner|\bgoal\b|\bgol\b|multi ?esit|pareggi/i.test(t) ? 'Calcio' : '';
+}
+
 // La partita di una scommessa. data = giorno della scommessa, quando = orario se si conosce (entrambi ora locale), giorni = quanti giorni dopo la
 // data puo' essere (le selezioni di una multipla non hanno la loro). null se non c'e' o se due partite vanno bene allo stesso modo.
 export function trova(partite, { evento, sport = '', data = '', quando = '', ref = '', giorni = 1 }) {
@@ -66,15 +101,16 @@ export function trova(partite, { evento, sport = '', data = '', quando = '', ref
   const nomi = squadre(evento);
   if (!nomi) return null;
   const ora = /\d\d:\d\d/.test(quando) ? giornoMs(quando) : NaN, da = giornoMs(data || quando);
-  const voti = [];
+  const voti = [], noto = !!sport && !/misto/i.test(sport);
   for (const p of partite) {
-    if (sport && !/misto/i.test(sport) && norm(sport) !== norm(p.sport)) continue;
+    if (noto && norm(sport) !== norm(p.sport)) continue;
     if (Number.isFinite(da) && (p.inizio < da || p.inizio >= da + giorni * GIORNO + GIORNO / 2)) continue;
-    const vicina = Math.abs(p.inizio - ora) <= 20 * 6e4;
+    // senza sapere lo sport servono i nomi di tutte e due le squadre: allo stesso orario il club puo' giocare in due sport
+    const vicina = noto && Math.abs(p.inizio - ora) <= 20 * 6e4;
     if (Number.isFinite(ora) && Math.abs(p.inizio - ora) > 6 * 36e5) continue;
     const c = somiglia(nomi[0], p.casa), o = somiglia(nomi[1], p.osp);
-    // con lo stesso orario basta una squadra sicura: non puo' giocare due partite insieme
-    if (vicina ? c + o < 3 || Math.max(c, o) < 2 : Math.min(c, o) < 2 || c + o < 5) continue;
+    // con lo stesso orario basta una squadra sicura, se l'altra somiglia almeno un po'
+    if (vicina ? c + o < 3 || Math.max(c, o) < 2 || !Math.min(c, o) : Math.min(c, o) < 2 || c + o < 5) continue;
     voti.push([c + o + (vicina ? 1 : 0), p]);
   }
   voti.sort((a, b) => b[0] - a[0]);
@@ -312,9 +348,9 @@ export function andamento(pick, evento, sport, p) {
 // ---------- una scommessa ----------
 // Le partite di una scommessa nella stessa forma per singole, multiple e sistemi.
 export function gambe(b) {
-  if (b.sistema) return b.sistema.partite.map((p) => ({ evento: p.event, quando: p.quando || '', ref: '', picks: p.esiti }));
-  if (b.legs?.length) return b.legs.map((l) => ({ evento: l.event, quando: '', ref: l.ref || '', picks: [l] }));
-  return [{ evento: b.event, quando: '', ref: b.ref || '', picks: [{ market: b.market, selection: b.selection, odds: b.odds, status: b.status }] }];
+  if (b.sistema) return b.sistema.partite.map((p) => ({ evento: p.event, quando: p.quando || '', ref: '', sport: p.sport || '', picks: p.esiti }));
+  if (b.legs?.length) return b.legs.map((l) => ({ evento: l.event, quando: '', ref: l.ref || '', sport: l.sport || '', picks: [l] }));
+  return [{ evento: b.event, quando: '', ref: b.ref || '', sport: '', picks: [{ market: b.market, selection: b.selection, odds: b.odds, status: b.status }] }];
 }
 
 const ADESSO = { si: 'won', no: 'lost', pari: 'void', bilico: 'pending', attesa: 'pending', stop: 'pending', ignoto: 'pending' };
@@ -322,13 +358,15 @@ const ADESSO = { si: 'won', no: 'lost', pari: 'void', bilico: 'pending', attesa:
 // { bet, gambe: [{ evento, partita, quando, picks: [{ pick, live }] }], stato, incasso }.
 // stato: won, lost, void (gia' decisa), si, no (se finisse adesso), corso (qualcosa deve ancora iniziare, per ora regge), attesa.
 // incasso = quanto torna se finisse adesso; null se manca ancora qualche partita. dallaVm = le partite della VM, per quelle che ESPN non ha.
-export function valuta(b, partite, dallaVm = [], orario = () => '') {
+export function valuta(b, partite, dallaVm = [], orario = () => '', sportNoto = () => '') {
   const multipla = !!(b.legs?.length || b.sistema);
   const lista = gambe(b).map((g) => {
-    const quando = g.quando || orario(g.evento, b.date) || '';
-    const chi = { evento: g.evento, sport: b.sport, data: b.date, quando, ref: g.ref, giorni: multipla ? 3 : 1 };
-    const partita = trova(partite, chi) || trova(dallaVm, chi);
-    return { evento: g.evento, quando, partita, picks: g.picks.map((pick) => ({ pick, live: andamento(pick, g.evento, partita?.sport || b.sport, partita) })) };
+    const sport = sportDi(g, b, sportNoto(g.evento, b.date)), quando = g.quando || orario(g.evento, b.date, sport) || '';
+    // "Testa a testa" non esiste nel calcio
+    const va = !sport && g.picks.some((p) => /testa a testa/i.test(p.market || '')) ? (p) => p.sport !== 'Calcio' : () => true;
+    const chi = { evento: g.evento, sport, data: b.date, quando, ref: g.ref, giorni: multipla ? 3 : 1 };
+    const partita = trova(partite.filter(va), chi) || trova(dallaVm.filter(va), chi);
+    return { evento: g.evento, sport: partita?.sport || sport, quando, partita, picks: g.picks.map((pick) => ({ pick, live: andamento(pick, g.evento, partita?.sport || sport || b.sport, partita) })) };
   });
   if (isSettled(b)) return { bet: b, gambe: lista, stato: b.status, incasso: null };
   const con = (adesso) => {
@@ -361,8 +399,8 @@ export function daSeguire(bets, adesso = new Date()) {
 export function perPartita(valutate) {
   const m = new Map();
   for (const v of valutate) for (const g of v.gambe) {
-    const k = g.partita?.id || `${norm(g.evento)}|${v.bet.date}`;
-    if (!m.has(k)) m.set(k, { id: k, evento: g.evento, sport: g.partita?.sport || v.bet.sport, partita: g.partita, inizio: g.partita?.inizio ?? inizioMs(/\d\d:\d\d/.test(g.quando) ? g.quando : ''), picks: new Map() });
+    const k = g.partita?.id || `${norm(g.evento)}|${v.bet.date}|${g.sport}`;
+    if (!m.has(k)) m.set(k, { id: k, evento: g.evento, sport: g.sport || v.bet.sport, partita: g.partita, inizio: g.partita?.inizio ?? inizioMs(/\d\d:\d\d/.test(g.quando) ? g.quando : ''), picks: new Map() });
     const e = m.get(k);
     for (const { pick, live } of g.picks) {
       const c = `${norm(pick.market)}|${norm(String(pick.selection).replace(/[.,]/g, 'p'))}`, x = e.picks.get(c);

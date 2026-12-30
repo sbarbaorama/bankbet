@@ -844,6 +844,7 @@ function legRow(l = {}) {
     <input data-leg="selection" value="${esc(l.selection || '')}" placeholder="Selezione" aria-label="Selezione">
     <input data-leg="odds" value="${l.odds ? String(l.odds).replace('.', ',') : ''}" inputmode="decimal" placeholder="Quota" aria-label="Quota">
     <input type="hidden" data-leg="ref" value="${esc(l.ref || '')}">
+    <input type="hidden" data-leg="sport" value="${esc(l.sport || '')}">
     <select data-leg="status" aria-label="Esito">${Object.entries(C.LEG_STATUSES).map(([k, t]) => `<option value="${k}" ${(l.status || 'pending') === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
     <button type="button" class="btn small ghost" data-leg-del aria-label="Rimuovi selezione">✕</button>
   </div>`;
@@ -857,6 +858,7 @@ function readLegs(f) {
     odds: num(row.querySelector('[data-leg="odds"]').value),
     status: row.querySelector('[data-leg="status"]').value,
     ref: row.querySelector('[data-leg="ref"]')?.value || '',
+    ...(row.querySelector('[data-leg="sport"]')?.value ? { sport: row.querySelector('[data-leg="sport"]').value } : {}),
   })).filter((l) => l.event || l.selection || l.odds > 0);
 }
 
@@ -2515,7 +2517,7 @@ SGN.init({
 });
 const fileLive = {}; // i file della VM gia' letti, con l'ETag: se non cambiano GitHub risponde 304
 LV.init({
-  esc, money, fmtOdds, contoSeg, statuses: C.STATUSES, orario: SGN.orario,
+  esc, money, fmtOdds, contoSeg, statuses: C.STATUSES, orario: SGN.orario, sport: SGN.sport,
   getBets: () => { const d = viewData(); return d.bets.filter((b) => !d.deleted?.[b.id]); },
   chiusura: "Qui niente viene salvato: l'esito di ogni schedina lo chiude la VM, o tu da Schedine.",
   leggiFile: async (nome) => {
