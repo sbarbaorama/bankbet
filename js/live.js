@@ -5,12 +5,18 @@ import * as D from './diretta.js';
 
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const OGNI = 20000, LENTO = 120000, VM_OGNI = 60000;
-let deps = null;                 // { esc, money, fmtOdds, getBets, orario, sport, rerender, isActive, statuses, contoSeg, leggiFile, chiusura }
+let deps = null;                 // { esc, money, fmtOdds, getBets, orario, sport, comp, rerender, isActive, statuses, contoSeg, leggiFile, chiusura }
 let timer = null, corre = false;
 const fonti = new Map();         // chiave -> { partite, letto, errore }
 const vm = { 'live.json': { doc: null, letto: 0 }, 'live_volley.json': { doc: null, letto: 0 } };
 let ultimo = 0, visti = new Map(), nuovi = new Map();
-export const ui = { vista: 'partite' };
+export const ui = { pagina: 'mie', vista: 'partite', fase: 'gioco', sport: '' };
+// Una scelta fatta nella pagina: data-campo dice quale voce di ui cambia.
+export function scegli(el) {
+  if (!(el.dataset.campo in ui)) return;
+  ui[el.dataset.campo] = el.dataset.valore;
+  if (el.dataset.campo === 'pagina') aggiorna(); // le due pagine non leggono le stesse fonti
+}
 
 export function init(d) { deps = d; }
 
@@ -19,7 +25,7 @@ const ymd = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0'
 // ESPN raggruppa le partite per giorno americano: quelle fra mezzanotte e le 6 in Italia stanno nel giorno prima.
 function daLeggere(bets, adesso) {
   const ieri = new Date(adesso.getFullYear(), adesso.getMonth(), adesso.getDate() - 1), out = [];
-  const sport = (re) => bets.some((b) => re.test(b.sport || 'Calcio'));
+  const sport = (re) => ui.pagina === 'tutte' || bets.some((b) => re.test(b.sport || 'Calcio'));
   for (const [nome, percorso, serve] of [['Calcio', 'soccer/all', sport(/calcio|misto/i)], ['Basket', 'basketball/nba', sport(/basket|misto/i)]]) {
     if (!serve) continue;
     out.push({ sport: nome, percorso, giorno: ymd(adesso), ogni: 0 });
@@ -54,10 +60,15 @@ const partite = () => {
   return [...m.values()];
 };
 
+const dallaVm = (ms) => [...D.daVm(vm['live.json'].doc, ms), ...D.daVolley(vm['live_volley.json'].doc, ms)];
+const oggiIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// Tutte le partite lette, scommesse o no; il campionato di quelle della VM viene dai pronostici.
+const tutte = () => D.tutte(partite(), dallaVm(Date.now())).map((p) => (p.comp ? p : { ...p, comp: deps.comp?.(`${p.casa} - ${p.osp}`, oggiIso(new Date(p.inizio)), p.sport) || '' }));
+
 // Tutte le scommesse da mostrare. Prima ESPN; per le partite che non ha, i risultati della VM.
 export function calcola(bets = deps.getBets(), adesso = new Date()) {
-  const espn = partite(), dallaVm = [...D.daVm(vm['live.json'].doc, adesso.getTime()), ...D.daVolley(vm['live_volley.json'].doc, adesso.getTime())];
-  return D.daSeguire(bets, adesso).map(({ b, domani }) => ({ v: D.valuta(b, espn, dallaVm, deps.orario, deps.sport), domani }))
+  const espn = partite(), vme = dallaVm(adesso.getTime());
+  return D.daSeguire(bets, adesso).map(({ b, domani }) => ({ v: D.valuta(b, espn, vme, deps.orario, deps.sport), domani }))
     .filter(({ v, domani }) => !domani || v.gambe.some((g) => g.partita)).map(({ v }) => v);
 }
 
@@ -66,7 +77,7 @@ export async function aggiorna() {
   corre = true;
   try {
     const adesso = new Date(), bets = D.daSeguire(deps.getBets(), adesso).map(({ b }) => b);
-    if (bets.length) await Promise.all([...daLeggere(bets, adesso).map(leggiEspn), leggiVm('live.json'), bets.some((b) => /volo|volley|misto/i.test(b.sport || '')) && leggiVm('live_volley.json')]);
+    if (bets.length || ui.pagina === 'tutte') await Promise.all([...daLeggere(bets, adesso).map(leggiEspn), leggiVm('live.json'), (ui.pagina === 'tutte' || bets.some((b) => /volo|volley|misto/i.test(b.sport || ''))) && leggiVm('live_volley.json')]);
     ultimo = Date.now();
     segnaNovita();
   } finally { corre = false; }
@@ -76,7 +87,7 @@ export async function aggiorna() {
 // I gol dall'ultima lettura: la riga resta evidenziata per un minuto.
 function segnaNovita() {
   const ora = Date.now(), prossimi = new Map();
-  for (const v of calcola()) for (const { partita: p } of v.gambe) {
+  for (const p of ui.pagina === 'tutte' ? tutte() : calcola().flatMap((v) => v.gambe.map((g) => g.partita))) {
     if (!p?.punti || p.sport !== 'Calcio') continue;
     const s = p.punti.join('-');
     if (visti.has(p.id) && visti.get(p.id) !== s && p.fase === 'gioco') nuovi.set(p.id, ora);
@@ -87,7 +98,8 @@ function segnaNovita() {
 }
 
 // Si legge spesso solo se c'e' una partita in gioco o che inizia entro 10 minuti.
-const vivo = () => calcola().some((v) => v.gambe.some(({ partita: p }) => p && (p.fase === 'gioco' || (p.fase === 'pre' && p.inizio - Date.now() < 600000))));
+const vicina = (p) => p && (p.fase === 'gioco' || (p.fase === 'pre' && p.inizio - Date.now() < 600000));
+const vivo = () => (ui.pagina === 'tutte' ? tutte().some(vicina) : calcola().some((v) => v.gambe.some((g) => vicina(g.partita))));
 function giro() {
   if (document.visibilityState === 'visible' && (Date.now() - ultimo > LENTO || vivo())) aggiorna();
 }
@@ -121,6 +133,7 @@ function rigaPick({ pick, live, bets, prova }) {
   return `<li class="lv-pick ${live.stato}"><span class="segno" aria-hidden="true">${segno}</span><span class="nome">${esc(nomePick(pick))}${+pick.odds > 1 ? ` <i>${fmtOdds(pick.odds)}</i>` : ''}${bets?.size > 1 ? ` <small>in ${bets.size} schedine</small>` : ''}${prova ? ' <small>di prova</small>' : ''}</span><span class="come">${testo}${live.serve ? `<small>${esc(live.serve)}</small>` : ''}</span></li>`;
 }
 
+// e = { evento, partita, inizio, picks }; senza picks (pagina Tutte) la carta ha solo il punteggio.
 function cartaPartita(e) {
   const { esc } = deps, p = e.partita, gioco = p?.fase === 'gioco', nomi = p ? [p.casa, p.osp] : D.squadre(e.evento) || [e.evento, ''];
   const stato = !p ? quando(e.inizio) : p.fase === 'pre' ? quando(p.inizio) : p.momento;
@@ -136,14 +149,14 @@ function cartaPartita(e) {
     p?.fonte === 'vm' && gioco ? (p.vecchia ? `ultimo dato delle ${p.letta}` : `dalla VM, letto alle ${p.letta}`) : '',
     p ? '' : /pallavolo|volley/i.test(e.sport || '') ? (e.inizio < Date.now() ? 'la VM non ha ancora letto i punti' : 'i punti arrivano dalla VM quando la partita inizia') : !Number.isFinite(e.inizio) ? 'partita non trovata: controlla i nomi delle squadre' : e.inizio < Date.now() ? 'diretta non trovata: l\'esito arriva dalla VM' : '',
   ].filter(Boolean);
-  return `<article class="lv-match ${gioco ? 'gioco' : ''} ${nuovi.has(p?.id) ? 'gol' : ''}">
-    <div class="lv-stato"><b>${esc(stato || '–')}</b>${nuovi.has(p?.id) ? '<span class="lv-gol">GOL</span>' : ''}</div>
+  return `<article class="lv-match ${e.picks ? '' : 'sola'} ${gioco ? 'gioco' : ''} ${nuovi.has(p?.id) ? 'gol' : ''}">
+    <div class="lv-stato"><b>${esc(stato || '–')}</b>${nuovi.has(p?.id) ? '<span class="lv-gol">GOL</span>' : ''}${e.giocata ? '<span class="lv-tua">giocata</span>' : ''}</div>
     <div class="lv-squadre">
       <div><span>${esc(nomi[0])}</span>${parziali(0)}<b>${punti ? punti[0] : ''}</b></div>${ec ? `<small>${ec}</small>` : ''}
       <div><span>${esc(nomi[1])}</span>${parziali(1)}<b>${punti ? punti[1] : ''}</b></div>${eo ? `<small>${eo}</small>` : ''}
       ${note.length ? `<p>${esc(note.join(' · '))}</p>` : ''}
     </div>
-    <ul class="lv-picks">${e.picks.map(rigaPick).join('')}</ul>
+    ${e.picks ? `<ul class="lv-picks">${e.picks.map(rigaPick).join('')}</ul>` : ''}
   </article>`;
 }
 
@@ -162,7 +175,31 @@ function cartaBet(v) {
   </article>`;
 }
 
+const scelta = (campo, voci, etichetta, classe = '') => `<div class="seg ${classe}" role="group" aria-label="${etichetta}">${voci.map(([k, l, n]) => `<button type="button" class="${ui[campo] === k ? 'on' : ''}" data-action="live-scegli" data-campo="${campo}" data-valore="${k}" aria-pressed="${ui[campo] === k}">${l}${n === undefined ? '' : ` <small>${n}</small>`}</button>`).join('')}</div>`;
+const testata = (titolo) => {
+  const errore = [...fonti.values()].some((f) => f.errore), letto = ultimo ? `Aggiornato alle ${new Date(ultimo).toLocaleTimeString('it-IT')}` : 'Sto leggendo i risultati…';
+  return `<div class="spread"><h1>${titolo}</h1><span class="hint" role="status">${errore ? 'Risultati non raggiungibili, riprovo' : letto} <button type="button" class="btn small" data-action="live-aggiorna">Aggiorna</button></span></div>
+    ${scelta('pagina', [['mie', 'Le mie scommesse'], ['tutte', 'Tutte le partite']], 'Quali partite', 'lv-pagina')}`;
+};
+
+const FASI = [['gioco', 'In gioco'], ['pre', 'Da giocare'], ['fine', 'Finite']];
+const NOMI = { 'Club Friendly': 'Amichevoli', '': 'Altri campionati' };
+const VUOTO = { gioco: 'Nessuna partita in gioco in questo momento.', pre: 'Nessun\'altra partita da giocare oggi.', fine: 'Nessuna partita finita oggi.' };
+// Pagina "Tutte le partite": ogni partita letta, scommessa o no, per campionato.
+function renderTutte(view) {
+  const { esc } = deps, lista = tutte(), ids = new Set(calcola().flatMap((v) => v.gambe.map((g) => g.partita?.id)).filter(Boolean));
+  const conta = (fase, sport) => D.perCampionato(lista.filter((p) => !sport || p.sport === sport), fase).reduce((a, g) => a + g.partite.length, 0);
+  const sport = ['Calcio', 'Basket', 'Pallavolo'].filter((s) => s === ui.sport || conta(ui.fase, s));
+  const gruppi = D.perCampionato(lista.filter((p) => !ui.sport || p.sport === ui.sport), ui.fase, ids);
+  view.innerHTML = `<div class="stack lv">${testata('Tutte le partite')}
+    <div class="lv-filtri">${scelta('fase', FASI.map(([k, l]) => [k, l, conta(k, ui.sport)]), 'Fase della partita')}${sport.length > 1 || ui.sport ? scelta('sport', [['', 'Tutti'], ...sport.map((s) => [s, s])], 'Sport') : ''}</div>
+    ${gruppi.map((g) => `<section class="stack" style="gap:8px"><div class="sec-head"><h3>${esc(NOMI[g.comp] || g.comp)}${g.sport === 'Calcio' || g.comp === 'NBA' ? '' : ` (${g.sport.toLowerCase()})`} · ${g.partite.length}</h3></div><div class="lv-griglia">${g.partite.map((p) => cartaPartita({ partita: p, evento: '', inizio: p.inizio, giocata: ids.has(p.id) })).join('')}</div></section>`).join('') || `<div class="empty">${ultimo ? VUOTO[ui.fase] : 'Sto leggendo i risultati…'}</div>`}
+    <p class="hint">Calcio di tutto il mondo e NBA da ESPN, ogni 20 secondi; mancano alcuni campionati minori. Pallavolo e altri campionati di calcio dalla VM, più di rado: l'ora della lettura è scritta sotto il punteggio.</p>
+  </div>`;
+}
+
 export function render(view) {
+  if (ui.pagina === 'tutte') return renderTutte(view);
   const lista = calcola(), { money } = deps;
   // le schedine di prova (bet.prova, i piani di Pronos) si seguono ma non contano nei soldi
   const vere = lista.filter((v) => !v.bet.prova), prove = lista.filter((v) => v.bet.prova);
@@ -170,14 +207,12 @@ export function render(view) {
   const inGioco = eventi.filter((e) => e.partita?.fase === 'gioco').length;
   const puntata = attive.reduce((a, v) => a + (v.bet.freebet ? 0 : +v.bet.stake || 0), 0);
   const chiare = attive.filter((v) => v.incasso != null), seFinisse = chiare.reduce((a, v) => a + v.incasso, 0);
-  const errore = [...fonti.values()].some((f) => f.errore);
-  const quandoLetto = ultimo ? `Aggiornato alle ${new Date(ultimo).toLocaleTimeString('it-IT')}` : 'Sto leggendo i risultati…';
   const gruppo = (titolo, l, fn) => (l.length ? `<section class="stack" style="gap:8px"><div class="sec-head"><h3>${titolo} · ${l.length}</h3></div>${l.map(fn).join('')}</section>` : '');
   const ordine = { no: 0, si: 1, corso: 2, attesa: 3 };
   const aperte = attive.filter((v) => !['won', 'lost', 'void'].includes(v.stato)).sort((a, b) => ordine[a.stato] - ordine[b.stato]);
   const decise = vere.filter((v) => !aperte.includes(v));
   view.innerHTML = `<div class="stack lv">
-    <div class="spread"><h1>Le tue partite in diretta</h1><span class="hint" role="status">${errore ? 'Risultati non raggiungibili, riprovo' : quandoLetto} <button type="button" class="btn small" data-action="live-aggiorna">Aggiorna</button></span></div>
+    ${testata('Le tue partite in diretta')}
     ${deps.contoSeg()}
     ${lista.length ? `<div class="kpis lv-kpi">
       <div class="kpi"><div class="label">In gioco ora</div><div class="value">${inGioco} <small>${inGioco === 1 ? 'partita' : 'partite'} su ${eventi.length}</small></div></div>
@@ -190,6 +225,6 @@ export function render(view) {
       <div class="lv-schedine stack">${gruppo('Schedine aperte', aperte, cartaBet)}${gruppo('Schedine decise', decise, cartaBet)}${gruppo('Di prova, senza soldi veri', prove, cartaBet)}</div>
     </div>
     <p class="hint">${deps.chiusura}</p>`
-    : '<div class="empty">Nessuna scommessa in corso per oggi. Quando ne registri una, qui trovi la partita con il punteggio e come sta andando il tuo pronostico.</div>'}
+    : '<div class="empty">Nessuna scommessa in corso per oggi. Quando ne registri una, qui trovi la partita con il punteggio e come sta andando il tuo pronostico. Per seguire le altre, apri «Tutte le partite».</div>'}
   </div>`;
 }

@@ -82,12 +82,13 @@ let note = { doc: null, l: elenco() };
 function conosciute() {
   if (note.doc !== state.pronostici) {
     note = { doc: state.pronostici, l: elenco() };
-    for (const pr of Object.values(state.pronostici?.progetti || {})) for (const it of pr?.pronostici || []) { note.l.metti(it.evento, it.quando, it.sport); for (const s of it.selezioni || []) note.l.metti(s.evento, s.quando, it.sport); }
+    for (const pr of Object.values(state.pronostici?.progetti || {})) for (const it of pr?.pronostici || []) { note.l.metti(it.evento, it.quando, it.sport, it.comp); for (const s of it.selezioni || []) note.l.metti(s.evento, s.quando, it.sport); }
   }
   return note.l;
 }
 export const orario = (evento, giorno, sport) => conosciute().orario(evento, giorno, sport);
 export const sport = (evento, giorno) => conosciute().sport(evento, giorno);
+export const comp = (evento, giorno, s) => conosciute().comp(evento, giorno, s);
 
 export function startPolling() {
   if (timer) return;

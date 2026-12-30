@@ -63,14 +63,15 @@ export function elenco() {
   const per = new Map();
   const dal = (evento, giorno) => (per.get(norm(evento)) || []).filter((x) => x.quando.slice(0, 10) >= giorno).sort((a, b) => a.quando.localeCompare(b.quando));
   return {
-    metti(evento, quando, sport = '') {
+    metti(evento, quando, sport = '', comp = '') {
       if (!evento || !/\d\d:\d\d/.test(quando || '')) return;
       const k = norm(evento);
       if (!per.has(k)) per.set(k, []);
-      per.get(k).push({ quando: String(quando).slice(0, 16).replace('T', ' '), sport: /misto/i.test(sport || '') ? '' : norm(sport) });
+      per.get(k).push({ quando: String(quando).slice(0, 16).replace('T', ' '), sport: /misto/i.test(sport || '') ? '' : norm(sport), comp });
     },
     // "AAAA-MM-GG HH:MM" della prima dal giorno della scommessa, '' se non si conosce
     orario: (evento, giorno, sport = '') => dal(evento, giorno).find((x) => !sport || !x.sport || x.sport === norm(sport))?.quando || '',
+    comp: (evento, giorno, sport) => dal(evento, giorno).find((x) => x.comp && x.sport === norm(sport))?.comp || '',
     // '' se non si conosce o se quel giorno la stessa sfida c'e' in due sport
     sport(evento, giorno) {
       const l = dal(evento, giorno), s = new Set(l.filter((x) => x.quando.slice(0, 10) === l[0].quando.slice(0, 10) && x.sport).map((x) => x.sport));
@@ -195,7 +196,7 @@ export function daVm(doc, ora = Date.now()) {
 // ---------- live_volley.json della VM ----------
 const SET = ['First', 'Second', 'Third', 'Fourth', 'Fifth'];
 export function daVolley(doc, ora = Date.now()) {
-  const minuti = Math.max(10, 3 * (+doc?.ogni || 0)); // la VM puo' leggere piu' di rado, per far bastare le chiamate
+  const minuti = (v) => Math.max(10, 3 * (+v.ogni || +doc?.ogni || 0)); // la VM puo' leggere piu' di rado, per far bastare le chiamate
   return (doc?.partite || []).flatMap((v) => {
     const nomi = String(v.partita || '').split(' - '), inizio = giornoMs(v.quando);
     if (nomi.length < 2 || !Number.isFinite(inizio)) return [];
@@ -206,7 +207,7 @@ export function daVolley(doc, ora = Date.now()) {
     return [{
       id: `vb:${v.id}`, sport: 'Pallavolo', casa: nomi[0], osp: nomi.slice(1).join(' - '), comp: '', inizio, fase: fine ? 'fine' : gioco ? 'gioco' : 'stop',
       momento: gioco ? `${n + 1}° set` : { Finished: 'finita', Postponed: 'rinviata', Cancelled: 'annullata', Abandoned: 'interrotta', Interrupted: 'sospesa', Awarded: 'a tavolino' }[v.stato] || 'da controllare',
-      punti, parziali, corner: null, tempo: null, primo: false, novanta: torna, eventi: [], fonte: 'vm', letta: v.letta || '', vecchia: gioco && ora - letta > minuti * 6e4,
+      punti, parziali, corner: null, tempo: null, primo: false, novanta: torna, eventi: [], fonte: 'vm', letta: v.letta || '', vecchia: gioco && ora - letta > minuti(v) * 6e4,
     }];
   });
 }
@@ -343,6 +344,30 @@ export function andamento(pick, evento, sport, p) {
     else serve = k === 2 && vie.length === 1 && vie[0] === 1 ? 'serve un gol per parte' : k === 1 ? `serve ${quanti}${di}` : `servono ${quanti}${di}`;
   }
   return { stato: v === 'won' ? 'si' : v === 'lost' ? 'no' : 'pari', certo: false, serve };
+}
+
+// ---------- tutte le partite ----------
+// Tutte le partite lette, una volta sola: della VM restano quelle che ESPN non ha.
+export function tutte(espn, dallaVm) {
+  const giorno = (ms) => { const d = new Date(ms), n = (x) => String(x).padStart(2, '0'); return `${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())} ${n(d.getHours())}:${n(d.getMinutes())}`; };
+  return [...espn, ...dallaVm.filter((p) => { const q = giorno(p.inizio); return !trova(espn, { evento: `${p.casa} - ${p.osp}`, sport: p.sport, data: q.slice(0, 10), quando: q }); })];
+}
+
+const PRIMI = /serie a|premier league|la ?liga|bundesliga|ligue 1|champions|europa league|conference league|coppa italia|serie b|nba/i;
+// Le partite di una fase ('gioco', 'pre', 'fine') per campionato: prima quelli con una partita giocata (ids), poi i principali; le amichevoli in fondo.
+// Delle finite, quelle di oggi (dopo mezzanotte anche quelle della sera prima).
+export function perCampionato(partite, fase, ids = new Set(), adesso = new Date()) {
+  const oggi = new Date(adesso.getFullYear(), adesso.getMonth(), adesso.getDate()).getTime(), da = Math.min(oggi, adesso.getTime() - 6 * 36e5), m = new Map();
+  for (const p of partite) {
+    if (p.fase !== fase || (fase === 'fine' && p.inizio < da)) continue;
+    const k = `${p.sport}|${p.comp}`;
+    if (!m.has(k)) m.set(k, { sport: p.sport, comp: p.comp, partite: [] });
+    m.get(k).partite.push(p);
+  }
+  const peso = (g) => (g.partite.some((p) => ids.has(p.id)) ? 0 : /friendly|amichevol/i.test(g.comp) ? 4 : !g.comp ? 3 : PRIMI.test(g.comp) && !DONNE.test(g.comp) ? 1 : 2);
+  const verso = fase === 'fine' ? -1 : 1;
+  return [...m.values()].map((g) => ({ ...g, peso: peso(g), partite: g.partite.sort((a, b) => verso * (a.inizio - b.inizio) || a.casa.localeCompare(b.casa)) }))
+    .sort((a, b) => a.peso - b.peso || a.comp.localeCompare(b.comp));
 }
 
 // ---------- una scommessa ----------

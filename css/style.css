@@ -946,6 +946,14 @@ input[readonly] { color: var(--muted); }
   .lv-pick:first-child { padding-top: 0; }
 }
 .on-live .fab { display: none; } /* coprirebbe l'andamento dei pronostici */
+.lv-pagina { align-self: flex-start; }
+.lv-pagina button { min-width: 11em; }
+.lv-filtri { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.lv-filtri small { color: inherit; opacity: .75; font-variant-numeric: tabular-nums; }
+.lv-griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 8px; }
+.lv-match.sola { grid-template-columns: 70px minmax(0, 1fr); align-content: start; }
+.lv-tua { display: inline-block; margin-top: 2px; font-size: var(--t-s); font-weight: 600; color: var(--text); }
+@media (max-width: 599px) { .lv-pagina, .lv-filtri .seg { display: flex; width: 100%; } .lv-pagina button, .lv-filtri .seg button { flex: 1 1 auto; min-width: 0; padding: 0 6px; } }
 .lv-bet { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; cursor: pointer; }
 .lv-bet:hover { border-color: var(--border-2); }
 .lv-bet header, .lv-bet footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 14px; font-size: var(--t-s); color: var(--muted); }

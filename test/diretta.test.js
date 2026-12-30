@@ -154,3 +154,16 @@ test('multipla mista: la pallavolo non prende il punteggio del calcio', () => {
   // anche nello stesso sport, l'altra squadra deve somigliare
   assert.equal(D.trova(partite, { evento: 'Madalena - Sporting CP', sport: 'Calcio', data: '2026-12-29', quando: '2026-12-29 22:00' }), null);
 });
+
+test('tutte le partite: senza doppioni, per campionato', () => {
+  const l = calcio(ev('1', 'Inter', 'Milan', sera, 'STATUS_FIRST_HALF', 'in', "30'", 1, [0, 1], { comp: 'Italian Serie A' }), ev('2', 'Ajax', 'PSV', sera, 'STATUS_FIRST_HALF', 'in', "30'", 1, [0, 0], { comp: 'Club Friendly' }),
+    ev('3', 'Celtic', 'Hibernian', sera, 'STATUS_FIRST_HALF', 'in', "30'", 1, [0, 0], { comp: 'SPFL Premiership' }), ev('4', 'Lazio', 'Roma', '2026-12-28T19:45Z', 'STATUS_FULL_TIME', 'post', "90'", 2, [2, 0], { comp: 'Italian Serie A' }), ev('5', 'Como', 'Genoa', '2026-12-29T14:00Z', 'STATUS_FULL_TIME', 'post', "90'", 2, [2, 0]));
+  const vm = D.daVm({ giorno: '2026-12-29', aggiornato: '2026-12-29 21:00', partite: [{ id: 1, quando: '2026-12-29 20:45', partita: 'Inter - AC Milan', stato: '1T', minuto: 29, gol: [0, 1] }, { id: 2, quando: '2026-12-29 20:00', partita: 'Farul - Rapid', stato: '2T', minuto: 60, gol: [1, 1] }] });
+  const t = D.tutte(l, vm), ora = new Date('2026-12-29T20:20Z'), come = (fase, ids) => D.perCampionato(t, fase, ids, ora).map((g) => g.partite.map((p) => p.id).join());
+  assert.equal(t.length, 6);
+  assert.deepEqual(come('gioco'), ['espn:1', 'espn:3', 'vm:2', 'espn:2']);
+  assert.deepEqual(come('gioco', new Set(['espn:2']))[0], 'espn:2');
+  assert.deepEqual(come('fine'), ['espn:5']);
+  const e = D.elenco(); e.metti('Farul - Rapid', '2026-12-29T20:00', 'Calcio', 'Liga I (RO)');
+  assert.equal(e.comp('Farul - Rapid', '2026-12-29', 'Calcio'), 'Liga I (RO)'); assert.equal(e.comp('Farul - Rapid', '2026-12-29', 'Pallavolo'), '');
+});

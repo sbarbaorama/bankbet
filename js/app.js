@@ -2313,6 +2313,7 @@ const actions = {
   },
   live() { location.hash = '#live'; },
   'live-aggiorna'() { LV.aggiorna(); },
+  'live-scegli'(el) { LV.scegli(el); render(); },
   'live-vista'(el) { LV.ui.vista = el.dataset.vista; render(); },
   'save-sync'() {
     const cfg = sync.setConfig({
@@ -2517,7 +2518,7 @@ SGN.init({
 });
 const fileLive = {}; // i file della VM gia' letti, con l'ETag: se non cambiano GitHub risponde 304
 LV.init({
-  esc, money, fmtOdds, contoSeg, statuses: C.STATUSES, orario: SGN.orario, sport: SGN.sport,
+  esc, money, fmtOdds, contoSeg, statuses: C.STATUSES, orario: SGN.orario, sport: SGN.sport, comp: SGN.comp,
   getBets: () => { const d = viewData(); return d.bets.filter((b) => !d.deleted?.[b.id]); },
   chiusura: "Qui niente viene salvato: l'esito di ogni schedina lo chiude la VM, o tu da Schedine.",
   leggiFile: async (nome) => {
