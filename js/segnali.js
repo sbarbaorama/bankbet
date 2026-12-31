@@ -1,5 +1,7 @@
 // Scheda Segnali: pronostici di betting_max (Betwin, TotalCorner, BasketBet, VolleyBet, bolletta mista) e stato della VM.
 //
+// Il progetto pingpong, sulla stessa VM, scrive i suoi in pingpong.json, con il formato di una sezione di pronostici.json.
+//
 // La VM scrive pronostici.json e stato.json nello stesso repository privato della sincronizzazione
 // (stesso utente, repository, branch e token): qui si leggono soltanto, mai si scrivono.
 // Con la scheda aperta si ricontrollano ogni minuto; GitHub risponde "non cambiato" (304) senza
@@ -15,12 +17,13 @@ import { elenco } from './diretta.js';
 const CACHE_KEY = 'bankbet.segnali.v1';
 const SEEN_KEY = 'bankbet.segnali.visti';
 const POLL_MS = 60000;
-const FILES = { pronostici: 'pronostici.json', stato: 'stato.json', laboratorio: 'laboratorio.json' };
+const FILES = { pronostici: 'pronostici.json', stato: 'stato.json', laboratorio: 'laboratorio.json', pingpong: 'pingpong.json' };
 export const PROJECTS = {
   betwin: { label: 'Betwin', short: 'Betwin', color: 'var(--s1)', desc: 'calcio pre-partita' },
   totalcorner: { label: 'TotalCorner', short: 'TotalCorner', color: 'var(--s2)', desc: 'calcio live' },
   basketbet: { label: 'BasketBet', short: 'Basket', color: 'var(--s4)', desc: 'NBA' },
   volleybet: { label: 'VolleyBet', short: 'Volley', color: 'var(--s5)', desc: 'pallavolo' },
+  pingpong: { label: 'Ping pong', short: 'Ping pong', color: 'var(--s3)', desc: 'Setka Cup' },
   mista: { label: 'Bolletta mista', short: 'Mista', color: 'var(--s7)', desc: 'calcio + basket + volley' },
   mercati: { label: 'Mercati', short: 'Mercati', color: 'var(--s6)', desc: 'tutte le scelte calcolate' },
 };
@@ -36,19 +39,22 @@ const JOB_LABEL = {
 const PART_LABEL = { totalcorner: 'TotalCorner', 'bot-betwin': 'Bot Betwin', 'bot-basketbet': 'Bot BasketBet' };
 
 let deps = null;        // { esc, fmtOdds, openSignal, getBets, rerender, isActive, setNavDot }
-let state = { pronostici: null, stato: null, laboratorio: null, etag: {}, loaded: 0, error: null, loading: false };
+let state = { pronostici: null, stato: null, laboratorio: null, pingpong: null, etag: {}, loaded: 0, error: null, loading: false };
 let timer = null;
 export const ui = { sub: 'piano', filter: 'all', period: '30', days: 3, aperte: new Set() };   // aperte: partite della sezione Mercati con le scelte in vista
 const SUBS = [['piano', 'Piano'], ['feed', 'Feed'], ['mercati', 'Mercati'], ['rend', 'Rendimento'], ['lega', 'Lega'], ['cal', 'Calibrazione'], ['vm', 'VM']];
 
 try {
   const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-  if (c) state = { ...state, pronostici: c.pronostici || null, stato: c.stato || null, laboratorio: c.laboratorio || null, loaded: c.loaded || 0 };
+  if (c) state = { ...state, pronostici: c.pronostici || null, stato: c.stato || null, laboratorio: c.laboratorio || null, pingpong: c.pingpong || null, loaded: c.loaded || 0 };
 } catch { /* cache illeggibile: si riparte da zero */ }
 
 export function init(d) { deps = d; }
 
 export const lab = () => state.laboratorio;
+
+// I progetti di pronostici.json più il ping pong, che ha il suo file.
+const progetti = () => ({ ...state.pronostici?.progetti, ...(state.pingpong ? { pingpong: state.pingpong } : {}) });
 
 // ---------- dati ----------
 export async function load() {
@@ -67,7 +73,7 @@ export async function load() {
     state.error = null;
     state.loaded = Date.now();
     if (changed) {
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ pronostici: senzaMercati(state.pronostici), stato: state.stato, laboratorio: state.laboratorio, loaded: state.loaded })); } catch { /* spazio pieno: pazienza */ }
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify({ pronostici: senzaMercati(state.pronostici), stato: state.stato, laboratorio: state.laboratorio, pingpong: state.pingpong, loaded: state.loaded })); } catch { /* spazio pieno: pazienza */ }
     }
   } catch (e) {
     state.error = navigator.onLine === false ? 'Sei offline: dati dell\'ultimo aggiornamento' : e.message;
@@ -79,11 +85,11 @@ export async function load() {
 }
 
 // Orario e sport di una partita dai pronostici della VM, il primo dal giorno della scommessa; '' se non ci sono (js/diretta.js, elenco).
-let note = { doc: null, l: elenco() };
+let note = { doc: null, pp: null, l: elenco() };
 function conosciute() {
-  if (note.doc !== state.pronostici) {
-    note = { doc: state.pronostici, l: elenco() };
-    for (const pr of Object.values(state.pronostici?.progetti || {})) for (const it of pr?.pronostici || []) { note.l.metti(it.evento, it.quando, it.sport, it.comp); for (const s of it.selezioni || []) note.l.metti(s.evento, s.quando, it.sport); }
+  if (note.doc !== state.pronostici || note.pp !== state.pingpong) {
+    note = { doc: state.pronostici, pp: state.pingpong, l: elenco() };
+    for (const pr of Object.values(progetti())) for (const it of pr?.pronostici || []) { note.l.metti(it.evento, it.quando, it.sport, it.comp); for (const s of it.selezioni || []) note.l.metti(s.evento, s.quando, it.sport); }
   }
   return note.l;
 }
@@ -153,7 +159,7 @@ const ago = (iso) => {
 // I segnali da giocare: i mercati hanno la loro sezione (renderMercati).
 function allItems() {
   const out = [];
-  for (const [k, sec] of Object.entries(state.pronostici?.progetti || {})) {
+  for (const [k, sec] of Object.entries(progetti())) {
     if (k === 'mercati') continue;
     for (const p of sec?.pronostici || []) out.push({ ...p, progetto: p.progetto || k });
   }
@@ -230,7 +236,7 @@ export function render(view) {
     body = (state.error ? `<div class="alert">${esc(state.error)}</div>` : '') + (state.laboratorio
       ? (ui.sub === 'piano' ? LAB.renderPiano(state.laboratorio) : ui.sub === 'lega' ? LAB.renderLega(state.laboratorio) : LAB.renderCal(state.laboratorio))
       : `<div class="card hint">${state.loading || !state.loaded ? 'Carico il laboratorio…' : 'La VM non ha ancora pubblicato laboratorio.json: arriva con il lavoro "laboratorio" (8:05, 12:05, 17:05, 20:05) oppure lanciandolo a mano con python -m core.job laboratorio.'}</div>`);
-  } else if (!state.pronostici && !state.stato) {
+  } else if (!state.pronostici && !state.stato && !state.pingpong) {
     body = state.error ? `<div class="alert danger">${esc(state.error)}</div>`
       : `<div class="card hint">${state.loading || !state.loaded ? 'Carico i pronostici…' : 'Nessun pronostico pubblicato dalla VM: controlla la sezione [pronostici] del config.ini e che il lavoro core.pronostici sia girato almeno una volta.'}</div>`;
   } else {
@@ -311,7 +317,7 @@ function itemCard(item, bets) {
 // Riga compatta di un pronostico chiuso (elenco "Chiusi").
 // I loghi delle squadre; per una bolletta quelli delle prime due selezioni.
 const loghiDi = (item) => gruppo(item.selezioni?.length ? item.selezioni.map((s) => ({ ...s, sport: s.sport || sportRef(s.ref) || item.sport })) : [item], item.sport);
-const sportRef = (ref) => ({ bw: 'Calcio', tc: 'Calcio', bb: 'Basket', vb: 'Pallavolo' })[String(ref || '').slice(0, 2)];
+const sportRef = (ref) => ({ bw: 'Calcio', tc: 'Calcio', bb: 'Basket', vb: 'Pallavolo', pp: 'Ping pong' })[String(ref || '').slice(0, 2)];
 
 function closedRow(item, bets) {
   const { esc, fmtOdds } = deps;
@@ -428,10 +434,10 @@ function kpi(label, value, extra = '') {
 
 function renderRend() {
   const { esc } = deps;
-  const progetti = state.pronostici?.progetti || {};
+  const sezioni = progetti();
   const seg = `<div class="seg" role="group" aria-label="Periodo">${PERIODS.map(([k, l]) => `<button class="${ui.period === k ? 'on' : ''}" data-action="sg-period" data-p="${k}" aria-pressed="${ui.period === k}">${l}</button>`).join('')}</div>`;
   const cards = Object.entries(PROJECTS).map(([k, meta]) => {
-    const sec = progetti[k];
+    const sec = sezioni[k];
     const head = `<div class="spread"><span class="sg-proj-title">${projDot(k)}${esc(meta.label)}</span><span class="hint">${esc(meta.desc)}${sec?.aggiornato ? ` · agg. ${hhmm(sec.aggiornato)}` : ''}</span></div>`;
     const r = sec?.rendimento?.[ui.period];
     if (!r) return `<div class="card stack">${head}<div class="hint">Nessun dato.</div></div>`;
