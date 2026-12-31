@@ -8,9 +8,10 @@ globalThis.localStorage = {
   getItem: (k) => memoria.get(k) ?? null, setItem: (k, v) => memoria.set(k, String(v)), removeItem: (k) => memoria.delete(k),
 };
 let feed = null;
+let ping = null;
 globalThis.fetch = async (url) => (String(url).includes('/pronostici.json')
   ? { ok: true, status: 200, headers: new Map([['ETag', '1']]), json: async () => feed }
-  : { ok: false, status: 404 });
+  : ping && String(url).includes('/pingpong.json') ? { ok: true, status: 200, headers: new Map(), json: async () => ping } : { ok: false, status: 404 });
 
 const SGN = await import('../js/segnali.js');
 SGN.init({
@@ -93,4 +94,18 @@ test('Copia locale: i mercati non vengono salvati nel browser, gli altri sì', a
   const copia = JSON.parse(memoria.get('bankbet.segnali.v1'));
   assert.ok(copia.pronostici.progetti.betwin);
   assert.equal(copia.pronostici.progetti.mercati, undefined);
+});
+
+test('Ping pong: i segnali di pingpong.json stanno nel Feed e nel Rendimento con gli altri', async () => {
+  const voce = betwin({ evento: 'Krol - Blu' });
+  Object.assign(voce, { id: 'pp:1:c', progetto: 'pingpong', ref: 'pp:1', sport: 'Ping pong', comp: 'Setka Cup' });
+  const r = { pronostici: 3, chiusi: 2, centrati: 1, profitto: -0.6, roi: -30, clv: null, clv_n: 0, serie: [0.4, -0.6] };
+  ping = { v: 1, pronostici: [voce], rendimento: { 7: r, 30: r, 90: r, tutto: r } };
+  const html = await mostra('feed', progetti);
+  assert.match(html, /Krol - Blu/);
+  assert.match(html, /Roma - Lazio/);
+  assert.match(html, />Tutti 2</);
+  assert.match(html, /data-id="pp&#58;1&#58;c"|data-id="pp:1:c"/);
+  assert.match(await mostra('rend', progetti), /Ping pong[\s\S]*profitto −0,60 u/);
+  ping = null;
 });
