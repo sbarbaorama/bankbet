@@ -5,7 +5,7 @@ import * as D from './diretta.js';
 
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const OGNI = 20000, LENTO = 120000, VM_OGNI = 60000;
-let deps = null;                 // { esc, money, fmtOdds, getBets, orario, sport, comp, rerender, isActive, statuses, contoSeg, leggiFile, chiusura }
+let deps = null;                 // { esc, money, fmtOdds, getBets, orario, sport, comp, rerender, isActive, statuses, contoSeg, leggiFile, chiusura } e, facoltativi, logo(sport, squadra, campionato) e immagine per la testata
 let timer = null, corre = false;
 const fonti = new Map();         // chiave -> { partite, letto, errore }
 const vm = { 'live.json': { doc: null, letto: 0 }, 'live_volley.json': { doc: null, letto: 0 } };
@@ -121,7 +121,7 @@ const quando = (ms) => {
   return d.toDateString() === o.toDateString() ? ora(ms) : `${d.toLocaleDateString('it-IT', { weekday: 'short' })} ${ora(ms)}`;
 };
 
-function nomePick(pick) {
+export function nomePick(pick) {
   const m = String(pick.market || ''), s = String(pick.selection || '') || m;
   if (/^corner$/i.test(m) && !/corner/i.test(s)) return `${s} corner`;
   if (/^primo tempo$/i.test(m) && !/1t$/i.test(s)) return `${s} 1° tempo`;
@@ -135,9 +135,10 @@ function rigaPick({ pick, live, bets, prova }) {
 
 // e = { evento, partita, inizio, picks }; senza picks (pagina Tutte) la carta ha solo il punteggio.
 function cartaPartita(e) {
-  const { esc } = deps, p = e.partita, gioco = p?.fase === 'gioco', nomi = p ? [p.casa, p.osp] : D.squadre(e.evento) || [e.evento, ''];
+  const { esc, logo = () => '' } = deps, p = e.partita, gioco = p?.fase === 'gioco', nomi = p ? [p.casa, p.osp] : D.squadre(e.evento) || [e.evento, ''];
   const stato = !p ? quando(e.inizio) : p.fase === 'pre' ? quando(p.inizio) : p.momento;
-  const punti = p?.finale || p?.punti;
+  const punti = p?.finale || p?.punti, sp = p?.sport || e.sport, suoi = D.squadre(e.evento); // il logo si cerca col nome scritto da ESPN, poi con quello della schedina
+  const conLogo = (k) => logo(sp, nomi[k], p?.comp || '', suoi?.[k]) + esc(nomi[k]);
   const eventi = (lato) => (p?.eventi || []).filter((x) => x.lato === lato).map((x) => `${x.rosso ? '<i class="rosso" title="Espulsione"></i>' : ''}${esc([x.nome, x.min].filter(Boolean).join(' '))}${x.nota ? ` (${x.nota})` : ''}`).join(', ');
   const [ec, eo] = [eventi(0), eventi(1)];
   // pallavolo: i punti di ogni set accanto ai set vinti, l'ultimo e' quello che si gioca
@@ -152,8 +153,8 @@ function cartaPartita(e) {
   return `<article class="lv-match ${e.picks ? '' : 'sola'} ${gioco ? 'gioco' : ''} ${nuovi.has(p?.id) ? 'gol' : ''}">
     <div class="lv-stato"><b>${esc(stato || '–')}</b>${nuovi.has(p?.id) ? '<span class="lv-gol">GOL</span>' : ''}${e.giocata ? '<span class="lv-tua">giocata</span>' : ''}</div>
     <div class="lv-squadre">
-      <div><span>${esc(nomi[0])}</span>${parziali(0)}<b>${punti ? punti[0] : ''}</b></div>${ec ? `<small>${ec}</small>` : ''}
-      <div><span>${esc(nomi[1])}</span>${parziali(1)}<b>${punti ? punti[1] : ''}</b></div>${eo ? `<small>${eo}</small>` : ''}
+      <div><span>${conLogo(0)}</span>${parziali(0)}<b>${punti ? punti[0] : ''}</b></div>${ec ? `<small>${ec}</small>` : ''}
+      <div><span>${conLogo(1)}</span>${parziali(1)}<b>${punti ? punti[1] : ''}</b></div>${eo ? `<small>${eo}</small>` : ''}
       ${note.length ? `<p>${esc(note.join(' · '))}</p>` : ''}
     </div>
     ${e.picks ? `<ul class="lv-picks">${e.picks.map(rigaPick).join('')}</ul>` : ''}
@@ -178,7 +179,7 @@ function cartaBet(v) {
 const scelta = (campo, voci, etichetta, classe = '') => `<div class="seg ${classe}" role="group" aria-label="${etichetta}">${voci.map(([k, l, n]) => `<button type="button" class="${ui[campo] === k ? 'on' : ''}" data-action="live-scegli" data-campo="${campo}" data-valore="${k}" aria-pressed="${ui[campo] === k}">${l}${n === undefined ? '' : ` <small>${n}</small>`}</button>`).join('')}</div>`;
 const testata = (titolo) => {
   const errore = [...fonti.values()].some((f) => f.errore), letto = ultimo ? `Aggiornato alle ${new Date(ultimo).toLocaleTimeString('it-IT')}` : 'Sto leggendo i risultati…';
-  return `<div class="spread"><h1>${titolo}</h1><span class="hint" role="status">${errore ? 'Risultati non raggiungibili, riprovo' : letto} <button type="button" class="btn small" data-action="live-aggiorna">Aggiorna</button></span></div>
+  return `<div class="spread lv-testa">${deps.immagine || ''}<h1>${titolo}</h1><span class="hint" role="status">${errore ? 'Risultati non raggiungibili, riprovo' : letto} <button type="button" class="btn small" data-action="live-aggiorna">Aggiorna</button></span></div>
     ${scelta('pagina', [['mie', 'Le mie scommesse'], ['tutte', 'Tutte le partite']], 'Quali partite', 'lv-pagina')}`;
 };
 

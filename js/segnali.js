@@ -5,6 +5,7 @@
 // Con la scheda aperta si ricontrollano ogni minuto; GitHub risponde "non cambiato" (304) senza
 // riscaricare il file finché la VM non pubblica qualcosa di nuovo.
 
+import { gruppo } from './loghi.js';
 import * as sync from './sync.js';
 import * as SG from './signals.js';
 import * as LAB from './laboratorio.js';
@@ -236,7 +237,7 @@ export function render(view) {
     body = (state.error ? `<div class="alert">${esc(state.error)}</div>` : '') +
       (ui.sub === 'rend' ? renderRend() : ui.sub === 'vm' ? renderVm() : ui.sub === 'mercati' ? renderMercati() : renderFeed());
   }
-  view.innerHTML = `<h2 class="sr-only">Segnali</h2><div class="stack sg">${head}${body}${sync.isConfigured(cfg) ? foot : ''}</div>`;
+  view.innerHTML = `<div class="stack sg">${deps.testata('I segnali', 'I pronostici della VM, pronti da registrare', 'lavagna')}${head}${body}${sync.isConfigured(cfg) ? foot : ''}</div>`;
   LAB.bind(view);
   updateDot();
 }
@@ -282,7 +283,7 @@ function itemCard(item, bets) {
     if (item.gol) bits.push(`gol ${esc(item.gol.squadra)} al ${esc(item.gol.minuto)}'`);
     return `<article class="sg-card${live ? ' live' : ''}">
       ${itemHead(item, right, 'sg-score')}
-      <div class="sg-title">${esc(item.evento)}</div>
+      <div class="sg-title">${loghiDi(item)}${esc(item.evento)}</div>
       ${bits.length ? `<div class="sg-sub">${bits.join(' · ')}</div>` : ''}
       <div class="sg-choices">${item.scelte.map((c, k) => choiceButton(item, c, k, bets)).join('')}</div></article>`;
   }
@@ -303,11 +304,15 @@ function itemCard(item, bets) {
   }).join('')}</ul>` : '';
   return `<article class="sg-card">
     ${itemHead(item, right)}
-    <div class="sg-line"><div class="sg-main"><div class="sg-title">${esc(item.evento)}</div>
+    <div class="sg-line"><div class="sg-main"><div class="sg-title">${loghiDi(item)}${esc(item.evento)}</div>
       <div class="sg-what">${what} ${odds}${prob}</div></div>${action}</div>${legs}</article>`;
 }
 
 // Riga compatta di un pronostico chiuso (elenco "Chiusi").
+// I loghi delle squadre; per una bolletta quelli delle prime due selezioni.
+const loghiDi = (item) => gruppo(item.selezioni?.length ? item.selezioni.map((s) => ({ ...s, sport: s.sport || sportRef(s.ref) || item.sport })) : [item], item.sport);
+const sportRef = (ref) => ({ bw: 'Calcio', tc: 'Calcio', bb: 'Basket', vb: 'Pallavolo' })[String(ref || '').slice(0, 2)];
+
 function closedRow(item, bets) {
   const { esc, fmtOdds } = deps;
   const c = item.scelte[0];
@@ -323,7 +328,7 @@ function closedRow(item, bets) {
     right = e ? `<span class="${e[1]}">${e[0]}${item.risultato ? ` ${esc(item.risultato)}` : ` ${e[2]}`}</span>` : '<span class="muted">in corso</span>';
   }
   const reg = item.scelte.some((x) => isRegistered(x, bets));
-  return `<div class="sg-row"><span class="sg-row-l">${projDot(item.progetto)}<b>${esc(item.evento)}</b> <span class="muted">· ${detail}</span>${reg ? ' <span class="sg-mine" title="registrata in BankBet">●</span>' : ''}</span><span class="sg-row-r">${right}</span></div>`;
+  return `<div class="sg-row"><span class="sg-row-l">${projDot(item.progetto)}${loghiDi(item)}<b>${esc(item.evento)}</b> <span class="muted">· ${detail}</span>${reg ? ' <span class="sg-mine" title="registrata in BankBet">●</span>' : ''}</span><span class="sg-row-r">${right}</span></div>`;
 }
 
 const label = (l, r = '') => `<div class="sg-label"><span>${l}</span>${r ? `<span>${r}</span>` : ''}</div>`;
@@ -376,7 +381,7 @@ function matchRow(g) {
   };
   const body = open ? `<div class="sg-mk">${g.mercati.map((m) => `<div><h4>${esc(m.nome)}</h4><ul>${m.scelte.map(choice).join('')}</ul></div>`).join('')}</div>` : '';
   return `<div class="sg-match"><button class="sg-row" data-action="sg-match" data-id="${esc(g.id)}" aria-expanded="${open}">
-    <span class="sg-row-l"><span class="mono muted">${esc(hhmm(g.quando))}</span> <b>${esc(g.evento)}</b> <span class="muted">· ${esc(g.comp || g.sport)}</span></span>
+    <span class="sg-row-l"><span class="mono muted">${esc(hhmm(g.quando))}</span>${gruppo([g])}<b>${esc(g.evento)}</b> <span class="muted">· ${esc(g.comp || g.sport)}</span></span>
     <span class="sg-row-r">${g.risultato ? `${esc(g.risultato)} · ` : ''}<span class="muted">${g.n} ${g.n === 1 ? 'scelta' : 'scelte'}</span></span></button>${body}</div>`;
 }
 
@@ -427,7 +432,7 @@ function renderRend() {
   const seg = `<div class="seg" role="group" aria-label="Periodo">${PERIODS.map(([k, l]) => `<button class="${ui.period === k ? 'on' : ''}" data-action="sg-period" data-p="${k}" aria-pressed="${ui.period === k}">${l}</button>`).join('')}</div>`;
   const cards = Object.entries(PROJECTS).map(([k, meta]) => {
     const sec = progetti[k];
-    const head = `<div class="spread"><span class="sg-proj-title">${projDot(k)}${esc(meta.label.toUpperCase())}</span><span class="hint">${esc(meta.desc)}${sec?.aggiornato ? ` · agg. ${hhmm(sec.aggiornato)}` : ''}</span></div>`;
+    const head = `<div class="spread"><span class="sg-proj-title">${projDot(k)}${esc(meta.label)}</span><span class="hint">${esc(meta.desc)}${sec?.aggiornato ? ` · agg. ${hhmm(sec.aggiornato)}` : ''}</span></div>`;
     const r = sec?.rendimento?.[ui.period];
     if (!r) return `<div class="card stack">${head}<div class="hint">Nessun dato.</div></div>`;
     if (k === 'totalcorner') {

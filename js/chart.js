@@ -1,6 +1,6 @@
 // Grafici su canvas (linea interattiva e barre), con supporto HiDPI e tema.
 
-const FONT = '"Geist Mono", ui-monospace, monospace';
+const FONT = '"Archivo Narrow", system-ui, sans-serif';
 
 function setup(canvas) {
   const dpr = window.devicePixelRatio || 1;
@@ -132,7 +132,7 @@ function drawLine(canvas, hoverX) {
   const fmtDate = opts.fmtDate || ((t) => new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }));
 
   // Griglia ed etichette asse Y
-  ctx.font = `11px ${FONT}`;
+  ctx.font = `13px ${FONT}`;
   ctx.lineWidth = 1;
   ctx.strokeStyle = color('--grid');
   ctx.fillStyle = color('--muted');
@@ -149,7 +149,7 @@ function drawLine(canvas, hoverX) {
 
   // Banda del drawdown massimo
   if (opts.ddRange && opts.ddRange.t1 > opts.ddRange.t0) {
-    ctx.fillStyle = rgba(ctx, color('--neg'), 0.12);
+    ctx.fillStyle = rgba(ctx, color('--neg'), 0.08);
     const a = x(Math.max(t0, opts.ddRange.t0)), b = x(Math.min(t1, opts.ddRange.t1));
     ctx.fillRect(a, pad.t, Math.max(2, b - a), h - pad.t - pad.b);
   }
@@ -164,7 +164,7 @@ function drawLine(canvas, hoverX) {
     ctx.fillText(fmtDate(t), x(t), h - pad.b + 8);
   }
 
-  const accent = color('--accent');
+  const accent = color('--linea');
   const path = (key) => {
     ctx.beginPath();
     points.forEach((p, i) => {
@@ -188,7 +188,7 @@ function drawLine(canvas, hoverX) {
   if (hasEv) {
     path('ev');
     ctx.setLineDash([6, 5]);
-    ctx.strokeStyle = color('--ev');
+    ctx.strokeStyle = color('--atteso');
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.setLineDash([]);
@@ -224,7 +224,7 @@ function drawLine(canvas, hoverX) {
     // Etichette solo dove c'è spazio: con troppi movimenti, o se due etichette dalla stessa parte
     // (sopra per i depositi, sotto per i prelievi) si sovrapporrebbero, resta solo il pallino.
     const label = opts.fmtTx || ((tx) => (tx.delta >= 0 ? '+' : '') + tx.delta.toFixed(2));
-    ctx.font = `600 11.5px ${FONT}`;
+    ctx.font = `600 13px ${FONT}`;
     const showLabels = steps.length <= (compact ? 3 : 6);
     const placed = [];
     for (const { prev, p } of steps) {
@@ -240,7 +240,7 @@ function drawLine(canvas, hoverX) {
       const by = up ? Math.max(pad.t, sy - 30) : Math.min(h - pad.b - 22, sy + 10);
       if (placed.some((r) => bx < r.x + r.w + 4 && r.x < bx + tw + 4 && by < r.y + 24 && r.y < by + 24)) continue;
       placed.push({ x: bx, y: by, w: tw });
-      ctx.font = `600 11.5px ${FONT}`;
+      ctx.font = `600 13px ${FONT}`;
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(bx, by, tw, 20, 10); else ctx.rect(bx, by, tw, 20);
       ctx.fillStyle = color('--bg');
@@ -261,7 +261,7 @@ function drawLine(canvas, hoverX) {
     ctx.fillStyle = accent;
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = color('--surface');
+    ctx.strokeStyle = color('--bg');
     ctx.stroke();
   };
 
@@ -290,7 +290,7 @@ function drawLine(canvas, hoverX) {
   if (hasEv && p.ev != null) {
     ctx.beginPath();
     ctx.arc(px, y(p.ev), 3.5, 0, Math.PI * 2);
-    ctx.fillStyle = color('--ev');
+    ctx.fillStyle = color('--atteso');
     ctx.fill();
   }
   dot(p, 5);
@@ -325,7 +325,7 @@ function drawBars(canvas, hoverX) {
   const ticks = niceTicks(Math.min(0, ...vals), Math.max(0, ...vals));
   const ymin = ticks[0], ymax = ticks[ticks.length - 1];
   const y = (v) => pad.t + (1 - (v - ymin) / (ymax - ymin)) * (h - pad.t - pad.b);
-  ctx.font = `11px ${FONT}`;
+  ctx.font = `13px ${FONT}`;
   ctx.fillStyle = color('--muted');
   ctx.strokeStyle = color('--grid');
   ctx.lineWidth = 1;
@@ -409,7 +409,7 @@ function drawMulti(canvas, hoverX) {
   const xmin = Math.min(...all.map((p) => p.x)), xmax = Math.max(...all.map((p) => p.x)) || 1;
   const x = (v) => pad.l + ((v - xmin) / (xmax - xmin || 1)) * (w - pad.l - pad.r);
   const y = (v) => pad.t + (1 - (v - ymin) / (ymax - ymin)) * (h - pad.t - pad.b);
-  ctx.font = `11px ${FONT}`;
+  ctx.font = `13px ${FONT}`;
   ctx.lineWidth = 1;
   ctx.strokeStyle = color('--grid');
   ctx.fillStyle = color('--muted');
@@ -453,7 +453,7 @@ function drawMulti(canvas, hoverX) {
     const p = s.points[best];
     if (!p) continue;
     ctx.beginPath(); ctx.arc(px, y(p.y), 4, 0, Math.PI * 2); ctx.fillStyle = s.color; ctx.fill();
-    ctx.lineWidth = 2; ctx.strokeStyle = color('--surface'); ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = color('--bg'); ctx.stroke();
     rows.push({ s, v: p.y });
   }
   rows.sort((a, b) => b.v - a.v);

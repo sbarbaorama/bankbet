@@ -10,6 +10,8 @@ import * as SG from './signals.js';
 import * as SGN from './segnali.js';
 import * as LAB from './laboratorio.js';
 import * as LV from './live.js';
+import * as LG from './loghi.js';
+import { sportDi } from './diretta.js';
 import { lineChart, barChart, multiLineChart } from './chart.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -257,6 +259,25 @@ function suggestStake(v, existingId) {
   return { amount: null, text: '' };
 }
 
+// ---------- Grafica: testata delle pagine, icone, loghi ----------
+const segnoSvg = (d) => `<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const IC = {
+  won: segnoSvg('M5 12l5 5 9-10'), lost: segnoSvg('M6 6l12 12M18 6L6 18'), void: segnoSvg('M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3'),
+  piu: segnoSvg('M12 5v14M5 12h14'), incolla: segnoSvg('M8 5H6v16h12V5h-2M9 3h6v4H9z'),
+};
+// Titolo grande, una riga di spiegazione, l'immagine della pagina e i suoi comandi.
+function testata(titolo, sotto, immagine, azioni = '') {
+  return `<header class="testata"><div class="testata-t"><h1>${titolo}</h1>${sotto ? `<p>${sotto}</p>` : ''}</div>${azioni ? `<div class="testata-az">${azioni}</div>` : ''}<img src="img/${immagine}.webp" alt=""></header>`;
+}
+// Le partite di una scommessa con il loro sport: servono per i loghi e per le righe della schedina.
+const partiteDi = (b) => (b.sistema ? b.sistema.partite.map((p) => ({ ...p, evento: p.event, picks: p.esiti }))
+  : b.legs?.length ? b.legs.map((l) => ({ ...l, evento: l.event, picks: [l] }))
+  : [{ evento: b.event, picks: [b], sport: b.sport, comp: b.competition }]).map((p) => {
+  const sport = sportDi(p, b, SGN.sport(p.evento, b.date));
+  return { ...p, sport, comp: p.comp || SGN.comp(p.evento, b.date, sport) };
+});
+const sportDella = (b) => (LG.codice(b.sport) ? b.sport : '');
+
 // ---------- Router ----------
 const ui = {
   betFilter: { q: '', status: '', sport: '', period: '' },
@@ -313,14 +334,10 @@ function render() {
   window.scrollTo(0, scroll);
 }
 
-const CRUMB = { home: 'Home', bets: 'Schedine', live: 'Live', signals: 'Segnali', stats: 'Statistiche', bankroll: 'Bankroll', settings: 'Impostazioni', tools: 'Impostazioni' };
-const CRUMB_SUB = { piano: 'Piano', feed: 'Feed', rend: 'Rendimento', lega: 'Lega', cal: 'Calibrazione', vm: 'VM', tools: 'Strumenti' };
 function renderTop() {
-  const name = current();
-  const sub = name === 'signals' ? CRUMB_SUB[SGN.ui.sub] : name === 'tools' ? CRUMB_SUB.tools : '';
-  $('#crumb').innerHTML = `<b>${CRUMB[name] || ''}</b>${sub ? `<i>›</i>${sub}` : ''}`;
+  $('#crumb').textContent = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
   const b = balances();
-  $('#topBalance').innerHTML = `${money(b.balance)}<small>${contoScelto() ? 'tutti i conti · ' : ''}disponibile ${money(b.available)}</small>`;
+  $('#topBalance').innerHTML = `${money(b.balance)}<small>${contoScelto() ? 'tutti i conti, ' : ''}disponibile ${money(b.available)}</small>`;
 }
 
 window.addEventListener('hashchange', () => { if (handleIncoming()) return; render(); window.scrollTo(0, 0); });
@@ -330,27 +347,19 @@ const PERIODS = [['7', '7G', 7], ['30', '30G', 30], ['90', '3M', 90], ['365', 'A
 const fmtOdds = (o) => (+o || 0).toFixed(2).replace('.', ',');
 const STRAT_LABEL = { flat: 'Flat', kelly: 'Kelly', units: 'Unità', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo', piano: 'Piano', live: 'Live' };
 
-function greeting() {
-  const h = new Date().getHours();
-  return h < 13 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera';
-}
-
 function profitBetween(from, bets = store.get().bets) {
   return bets
     .filter((b) => C.isSettled(b) && (b.settledDate || b.date) >= from)
     .reduce((a, b) => a + C.betProfit(b), 0);
 }
 
-function bigMoney(x) {
-  return `${fmt(x)} <span class="cur">${esc(store.get().settings.currency)}</span>`;
-}
-
 function renderHome() {
   let d = store.get();
   if (!d.transactions.length && !d.bets.length) {
     view.innerHTML = `
-      <div class="card stack" style="max-width:520px;margin:24px auto">
-        <h2>Benvenuto in BankBet</h2>
+      <div class="card stack benvenuto">
+        <img src="img/monete.webp" alt="">
+        <h1>Benvenuto in BankBet</h1>
         <p class="muted" style="margin:0">Per iniziare imposta il bankroll iniziale: è la cifra che dedichi alle scommesse, separata dal resto delle tue finanze.</p>
         <label class="field">Bankroll iniziale (${esc(d.settings.currency)})
           <input id="initBank" inputmode="decimal" placeholder="es. 500">
@@ -411,75 +420,71 @@ function renderHome() {
   const pending = d.bets.filter((x) => !C.isSettled(x)).sort((a, z) => (a.date < z.date ? -1 : 1));
   const activeM = d.masaniello.map((m) => ({ m, ...masanielloInfo(m) })).filter((x) => x.state?.status === 'active');
   const activeC = d.cycles.map((c) => ({ c, ...cycleInfo(c) })).filter((x) => x.state.status === 'active');
-  const when = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
-  const arrow = (x) => (x > 0.004 ? '▲ ' : x < -0.004 ? '▼ ' : '');
+  const chiuse = d.bets.filter(C.isSettled).sort((a, z) => ((a.settledDate || a.date) === (z.settledDate || z.date) ? (z.updatedAt || 0) - (a.updatedAt || 0) : (a.settledDate || a.date) < (z.settledDate || z.date) ? 1 : -1)).slice(0, 4);
+  const inPer = per[2] ? (per[2] === 365 ? 'nell\'ultimo anno' : `negli ultimi ${per[2]} giorni`) : 'in totale';
 
   view.innerHTML = `
-    <div class="stack">
-      <div class="home-head">
-        <h1>${greeting()} <span class="when mono">${esc(when)}</span></h1>
-        <div class="actions">
-          <button class="btn" data-action="paste-signal">Incolla segnale</button>
-          <button class="btn primary" data-action="new-bet"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nuova scommessa</button>
-        </div>
-      </div>
+    <div class="home">
       ${alerts.map((a) => `<div class="alert danger">${esc(a)}</div>`).join('')}
       ${infoAlerts().map((a) => `<div class="alert">${a}</div>`).join('')}
+      <section class="prima">
+        <div>
+          <h1>Il tuo bankroll${conto ? ` su ${esc(conto)}` : ''}</h1>
+          <div class="hero-value">${money(b.balance)}</div>
+          <p>${todayN ? `<b class="${cls(todayP)}">${signed(todayP)} oggi</b>` : 'Nessun esito oggi'}, <b class="${cls(periodP)}">${signed(periodP)}</b> ${inPer}.</p>
+        </div>
+        <img src="img/monete.webp" alt="" width="760" height="322">
+      </section>
       ${contoSeg()}
-      <div class="home-row">
-        <section class="card hero home-main" style="gap:0">
-          <div class="hero-top">
-            <div>
-              <div class="label-caps">Bankroll${conto ? ` · ${esc(conto)}` : ''}</div>
-              <div class="hero-value">${bigMoney(b.balance)}</div>
-              <div class="hero-pills">
-                <span class="pill ${cls(todayP)}">${todayN ? `${arrow(todayP)}${signed(todayP)} oggi` : 'Nessun esito oggi'}</span>
-                <span class="pill">${signed(periodP)} ${per[2] ? `in ${per[2] === 365 ? 'un anno' : per[2] + ' giorni'}` : 'in totale'}</span>
-              </div>
-            </div>
-            <div class="hero-tools">
-              <div class="seg mode-seg" role="group" aria-label="Cosa mostra il grafico">${[['profit', 'Profitto'], ['bank', 'Bankroll']].map(([k, l]) => `<button class="${k === mode ? 'on' : ''}" data-action="home-mode" data-mode="${k}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div>
-              <div class="seg" role="group" aria-label="Periodo">${PERIODS.map(([k, l]) => `<button class="${k === per[0] ? 'on' : ''}" data-action="home-period" data-period="${k}" aria-pressed="${k === per[0]}">${l}</button>`).join('')}</div>
+      <div class="barra">
+        <dl>
+          <div><dt>Disponibile${info('available')}</dt><dd>${money(b.available)}</dd></div>
+          <div><dt>In gioco${info('pending')}</dt><dd>${money(b.pendingStake)}</dd></div>
+          ${lk.n ? `<div title="Profitto reale meno profitto atteso, sulle ${lk.n} scommesse del periodo con probabilità stimata o quota di chiusura"><dt>Fortuna vs EV${info('luck')}</dt><dd class="${cls(lk.luck)}">${signed(lk.luck)}</dd></div>` : ''}
+        </dl>
+        <div class="actions">
+          <button class="btn" data-action="paste-signal">${IC.incolla}Incolla segnale</button>
+          <button class="btn primary" data-action="new-bet">${IC.piu}Nuova scommessa</button>
+        </div>
+      </div>
+      <div class="griglia">
+        <div class="home-main">
+          <section>
+            <div class="testa">
+              <h2>${mode === 'profit' ? 'Il profitto' : 'Il saldo'}</h2>
               <div class="legend">
-                <span><i></i>${mode === 'profit' ? 'Profitto delle scommesse' : 'Bankroll'}</span>
+                <span><i></i>${mode === 'profit' ? 'Profitto' : 'Bankroll'}</span>
                 ${txCount ? '<span><i class="tx"></i>Depositi e prelievi</span>' : ''}
                 ${hasEst ? '<span><i class="ev"></i>Atteso (EV)</span>' : ''}
                 ${dd.range ? '<span><i class="dd"></i>Drawdown max</span>' : ''}
               </div>
+              <div class="comandi">
+                <div class="seg mode-seg" role="group" aria-label="Cosa mostra il grafico">${[['profit', 'Profitto'], ['bank', 'Bankroll']].map(([k, l]) => `<button class="${k === mode ? 'on' : ''}" data-action="home-mode" data-mode="${k}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div>
+                <div class="seg" role="group" aria-label="Periodo">${PERIODS.map(([k, l]) => `<button class="${k === per[0] ? 'on' : ''}" data-action="home-period" data-period="${k}" aria-pressed="${k === per[0]}">${l}</button>`).join('')}</div>
+              </div>
             </div>
-          </div>
-          <div class="chart-wrap"><canvas class="chart" id="chBank" role="img" aria-label="${mode === 'profit' ? 'Profitto delle scommesse nel periodo selezionato, senza depositi e prelievi' : 'Andamento del bankroll nel periodo selezionato, con depositi e prelievi evidenziati'}"></canvas></div>
-          <div class="hero-foot">
-            <div><div class="label-caps">Disponibile${info('available')}</div><div class="v">${money(b.available)}</div></div>
-            <div><div class="label-caps">In gioco${info('pending')}</div><div class="v">${money(b.pendingStake)} <small class="muted">· ${pending.length} ${pending.length === 1 ? 'giocata' : 'giocate'}</small></div></div>
-            ${lk.n ? `<div title="Profitto reale meno profitto atteso, sulle ${lk.n} scommesse del periodo con probabilità stimata o quota di chiusura"><div class="label-caps">Fortuna vs EV${info('luck')}</div><div class="v ${cls(lk.luck)}">${signed(lk.luck)}</div></div>` : ''}
-          </div>
-        </section>
-        <div class="home-side">
-          <div class="kpis two">
-            ${kpi('Yield', `<span class="${cls(sum.yield)}">${sum.yield > 0 ? '+' : ''}${pct(sum.yield)}</span>`, sum.freebetN ? `su ${money(sum.staked)} · freebet escluse` : `su ${money(sum.staked)} giocati`, 'yield')}
-            ${kpi('Win rate', pct(sum.winRate, 0), `${sum.settled} chiuse · quota ${sum.avgOdds ? fmtOdds(sum.avgOdds) : '—'}`, 'winrate')}
+            <div class="chart-wrap"><canvas class="chart" id="chBank" role="img" aria-label="${mode === 'profit' ? 'Profitto delle scommesse nel periodo selezionato, senza depositi e prelievi' : 'Andamento del bankroll nel periodo selezionato, con depositi e prelievi evidenziati'}"></canvas></div>
+          </section>
+          <div class="kpis quattro">
+            ${kpi('Yield', `<span class="${cls(sum.yield)}">${sum.yield > 0 ? '+' : ''}${pct(sum.yield)}</span>`, sum.freebetN ? `su ${money(sum.staked)}, freebet escluse` : `su ${money(sum.staked)} giocati`, 'yield')}
+            ${kpi('Win rate', pct(sum.winRate, 0), `${sum.settled} chiuse, quota media ${sum.avgOdds ? fmtOdds(sum.avgOdds) : '—'}`, 'winrate')}
             ${kpi('Profitto del mese', `<span class="${cls(monthP)}">${signed(monthP)}</span>`, `${monthN} ${monthN === 1 ? 'chiusa' : 'chiuse'} da inizio mese`, 'month')}
             ${kpi('Max drawdown', `<span class="${series.maxDrawdown > 0 ? 'neg' : ''}">${series.maxDrawdown > 0 ? '−' : ''}${money(series.maxDrawdown)}</span>`, `serie attuale ${st.current}`, 'drawdown')}
           </div>
-          ${limitsCard()}
+          <section>
+            <div class="testa"><h2>In corso${pending.length ? `, ${pending.length} ${pending.length === 1 ? 'schedina' : 'schedine'}` : ''}</h2>${pending.length ? `<span class="link">${pending.length > 6 ? '<a href="#bets" data-action="show-pending">Tutte</a>' : ''}<a href="#live" data-action="live">Segui in diretta</a></span>` : ''}</div>
+            ${pending.some((x) => !x.legs?.length && !x.sistema) ? '<div class="hint swipe-hint">Scorri una schedina singola: a destra vinta, a sinistra persa.</div>' : ''}
+            ${pending.length ? `<div class="bet-list">${pending.slice(0, 6).map(betItem).join('')}</div>`
+              : `<div class="vuoto"><img src="img/schedina.webp" alt=""><p>Nessuna scommessa in corso.</p><button class="btn primary" data-action="new-bet">${IC.piu}Nuova scommessa</button></div>`}
+          </section>
         </div>
-      </div>
-      <div class="home-row">
-        <section class="home-main">
-          <div class="card">
-            <div class="card-head"><h2>In corso <span class="muted" style="font-weight:400">· ${pending.length}</span></h2>${pending.length ? '<span class="row"><a href="#live" data-action="live">Segui in diretta</a><a href="#bets" data-action="show-pending">Tutte</a></span>' : ''}</div>
-            ${pending.length ? '<div class="hint swipe-hint">Scorri una schedina: a destra vinta, a sinistra persa.</div>' : ''}
-            ${pending.length ? `<div class="bet-list">${pending.slice(0, 6).map(betItem).join('')}</div>` : '<div class="empty">Nessuna scommessa in corso. Tocca + per aggiungerne una.</div>'}
-          </div>
-        </section>
-        <div class="home-side">
+        <aside class="home-side">
           ${calendarCard(d.bets)}
-          <div class="card">
-            <div class="card-head"><span class="label-caps">Cicli attivi</span><a href="#tools" data-action="tool-tab" data-tab="${activeM.length || !activeC.length ? 'masaniello' : 'cycles'}">Gestisci</a></div>
-            ${activeM.length || activeC.length ? activeM.map(masanielloMini).join('') + activeC.map(cycleMini).join('') : '<div class="hint">Nessun Masaniello o ciclo progressivo attivo.</div>'}
-          </div>
-        </div>
+          ${chiuse.length ? `<section><div class="testa"><h2>Ultime chiuse</h2><span class="link"><a href="#bets">Tutte</a></span></div><div class="ultime">${chiuse.map(betRow).join('')}</div></section>` : ''}
+          ${limitsCard()}
+          ${activeM.length || activeC.length ? `<section><div class="testa"><h2>Cicli attivi</h2><span class="link"><a href="#tools" data-action="tool-tab" data-tab="${activeM.length ? 'masaniello' : 'cycles'}">Gestisci</a></span></div>
+            ${activeM.map(masanielloMini).join('') + activeC.map(cycleMini).join('')}</section>` : ''}
+        </aside>
       </div>
     </div>`;
 
@@ -500,8 +505,8 @@ function limitsCard() {
   const gruppi = limiti().filter((g) => (!sel || g.conto === sel) && (g.l.dailyStopLoss > 0 || g.l.weeklyStopLoss > 0 || g.l.monthlyGoal > 0));
   const titolo = `Limiti e obiettivi${sel ? ` · ${esc(sel)}` : ''}`;
   if (!gruppi.length) {
-    return `<div class="card"><div class="card-head"><span class="label-caps">${titolo}</span><a href="#settings">Imposta</a></div>
-      <div class="hint">Nessun limite impostato${sel ? ` su ${esc(sel)}` : ''}. Uno stop-loss giornaliero o settimanale ti aiuta a fermarti nelle giornate storte.</div></div>`;
+    return `<section class="limiti-vuoti"><img src="img/podio.webp" alt="" width="760" height="563"><h2>${titolo}</h2>
+      <p>Uno stop giornaliero${sel ? ` su ${esc(sel)}` : ''} ti aiuta a fermarti nelle giornate storte.</p><a class="btn" href="#settings">Imposta un limite</a></section>`;
   }
   const meter = (label, used, limit) => {
     const w = Math.min(100, (used / limit) * 100);
@@ -515,13 +520,13 @@ function limitsCard() {
       <div class="top"><span>${label}</span><span class="big-num ${cls(monthP)}">${signed(monthP)} / ${money(target)}</span></div>
       <div class="bar" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(w)}"><div style="width:${w}%"></div></div></div>`;
   };
-  return `<div class="card"><div class="card-head"><span class="label-caps">${titolo}</span><a href="#settings">Modifica</a></div>
+  return `<section><div class="testa"><h2>${titolo}</h2><span class="link"><a href="#settings">Modifica</a></span></div>
     ${gruppi.map(({ conto, l, bets }) => {
       const su = conto && !sel ? ` · ${esc(conto)}` : '';
       return `${l.dailyStopLoss > 0 ? meter(`Perdita oggi${su}`, lossSince(today(), bets), l.dailyStopLoss) : ''}
     ${l.weeklyStopLoss > 0 ? meter(`Perdita ultimi 7 giorni${su}`, lossSince(daysAgo(6), bets), l.weeklyStopLoss) : ''}
     ${l.monthlyGoal > 0 ? goal(`Obiettivo del mese${su}`, profitBetween(today().slice(0, 8) + '01', bets), l.monthlyGoal) : ''}`;
-    }).join('')}</div>`;
+    }).join('')}</section>`;
 }
 
 function calendarCard(bets) {
@@ -556,9 +561,9 @@ function calendarCard(bets) {
   }
   while (cells.length % 7) cells.push('<div class="day out" aria-hidden="true"></div>');
   const label = first.toLocaleDateString('it-IT', { month: 'long', year: base.slice(0, 4) === nowMonth.slice(0, 4) ? undefined : 'numeric' });
-  return `<div class="card">
-    <div class="card-head">
-      <div><div class="label-caps">${esc(label)}</div><div class="big-num ${cls(total)}" style="font-size:1.25rem;font-weight:600;white-space:nowrap">${signed(total)}</div></div>
+  return `<section>
+    <div class="testa">
+      <h2 class="mese">${esc(label)}</h2><strong class="mese-tot ${cls(total)}">${signed(total)}</strong>
       <div class="cal-nav">
         <button data-action="cal-move" data-step="-1" aria-label="Mese precedente">‹</button>
         <button data-action="cal-move" data-step="1" aria-label="Mese successivo" ${base >= nowMonth ? 'disabled' : ''}>›</button>
@@ -566,7 +571,7 @@ function calendarCard(bets) {
     </div>
     <div class="cal">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map((x) => `<div class="dow">${x}</div>`).join('')}${cells.join('')}</div>
     <div class="cal-legend"><span>perdita</span><i style="background:var(--heat-neg2)"></i><i style="background:var(--heat-neg1)"></i><i style="background:var(--heat-0)"></i><i style="background:var(--heat-pos1)"></i><i style="background:var(--heat-pos2)"></i><span>vincita</span></div>
-  </div>`;
+  </section>`;
 }
 
 const pianoMini = (x, state) => `<div class="mcard">
@@ -625,42 +630,44 @@ function info(key) {
 }
 
 function kpi(label, value, sub, infoKey) {
-  return `<div class="kpi"><div class="label">${label}${infoKey ? info(infoKey) : ''}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+  return `<div class="kpi"><div class="label">${label}${infoKey ? info(infoKey) : ''}</div><div class="value">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
 }
 
 const vinteTesto = (s) => { const n = SIS.colonneVinte(s); return n === 1 ? '1 colonna vinta' : `${n} colonne vinte`; };
 
+// Una schedina: la testata con il tipo, una riga per partita con ora, loghi, pronostico e quota, poi puntata e vincita.
 function betItem(b) {
   const settled = C.isSettled(b);
   const p = C.betProfit(b);
-  const head = [b.sport, b.competition, fmtDate(b.date)].filter(Boolean).join(' · ');
-  const isMulti = !!(b.legs && b.legs.length);
-  const segno = (l) => (l.status === 'won' ? '✓' : l.status === 'lost' ? '✕' : l.status === 'void' ? '↺' : '○');
-  const pick = b.sistema
-    ? [SIS.descrizione(b.sistema), b.bookmaker].filter(Boolean).join(' · ')
-    : isMulti
-    ? [b.legs.map((l) => `${segno(l)} ${l.selection || l.event}`).join(', '), b.bookmaker].filter(Boolean).join(' · ')
-    : [[b.market, b.selection].filter(Boolean).join(': '), b.bookmaker].filter(Boolean).join(' · ');
-  const strat = [b.sistema ? 'Sistema' : '', isMulti ? `Multipla ×${b.legs.length}` : '', b.freebet ? 'Freebet' : '', STRAT_LABEL[b.strategy] || ''].filter(Boolean)
-    .map((x) => `<span class="chip strat">${x}</span>`).join('');
+  const multi = !!b.legs?.length;
+  const partite = partiteDi(b);
+  const tipo = b.sistema ? 'Sistema' : multi ? `Multipla di ${partite.length}` : 'Singola';
+  const quando = b.date === today() ? '' : `${fmtDate(b.date).slice(0, 5)}`;
+  const meta = [(multi || b.sistema) && !/^(multipla|sistema)\b/i.test(b.event || '') ? b.event : '', b.sport, b.competition, b.sistema ? SIS.descrizione(b.sistema) : '', STRAT_LABEL[b.strategy]].filter(Boolean).join(', ');
+  const pick = (l) => {
+    const st = l === b ? '' : l.status || 'pending';
+    return `<span class="pick ${st}" title="${esc(l.market || '')}">${IC[st] || ''}<span>${esc(LV.nomePick(l))}</span></span><span class="odds">${fmtOdds(l.odds)}</span>`;
+  };
+  const riga = (x) => {
+    const due = LG.squadre(x.evento), ora = SGN.orario(x.evento, b.date, x.sport).slice(11, 16);
+    return `<li><span class="ora">${ora || quando}${ora && quando ? `<small>${quando}</small>` : ''}</span>
+      <span class="sqs">${due ? due.map((n) => `<span>${LG.logo(x.sport, n, x.comp)}<b>${esc(n)}</b></span>`).join('') : `<span><b>${esc(x.evento || x.selection || 'Scommessa')}</b></span>`}${x.score ? `<small>${esc(x.score)}</small>` : ''}</span>
+      <span class="esiti">${x.picks.map(pick).join('')}</span></li>`;
+  };
   return `
-    <div class="bet ${settled ? 'settled' : ''}" data-action="edit-bet" data-id="${b.id}"${!settled && !isMulti && !b.sistema ? ' data-swipe' : ''}>
-      <div class="t-head"><span>${esc(head)}</span><span class="chips">${strat}<span class="chip ${b.status}">${C.STATUSES[b.status]}</span></span></div>
-      <div class="t-body">
-        <div style="min-width:0"><div class="title">${esc(b.event || b.selection || 'Scommessa')}</div>${pick ? `<div class="pick">${esc(pick)}</div>` : ''}</div>
-        ${b.sistema ? '' : `<div class="odds">${fmtOdds(b.odds)}</div>`}
-      </div>${b.sistema ? `
-      <ul class="sis-list">${b.sistema.partite.map((p) => `<li><span class="nome">${esc(p.event)}${p.score ? ` <b>${esc(p.score)}</b>` : ''}</span><span class="es">${p.esiti.map((l) => `<span class="${l.status || 'pending'}">${segno(l)} ${esc(l.selection)} <i>${fmtOdds(l.odds)}</i></span>`).join('')}</span></li>`).join('')}</ul>` : ''}
-      <div class="t-foot"><span>Puntata <b>${money(b.stake)}</b></span>${settled
+    <article class="bet ${settled ? 'settled' : ''}" data-action="edit-bet" data-id="${b.id}"${!settled && !multi && !b.sistema ? ' data-swipe' : ''}>
+      <header>${LG.pallone(sportDella(b))}<h3>${tipo}</h3><span class="meta">${esc(meta)}</span>${b.freebet ? '<span class="chip strat">Freebet</span>' : ''}${settled ? `<span class="chip ${b.status}">${C.STATUSES[b.status]}</span>` : ''}</header>
+      <ul class="partite">${partite.map(riga).join('')}</ul>
+      <footer>${b.bookmaker ? `<span>${esc(b.bookmaker)}</span>` : ''}<span>Puntata <b>${money(b.stake)}</b></span>${multi ? `<span>Quota <b>${fmtOdds(b.odds)}</b></span>` : ''}${settled
         ? `<span>Esito <b class="${cls(p)}">${signed(p)}</b>${C.betBonus(b) > 0.004 ? ` <span class="bonus-tag">bonus ${signed(C.betBonus(b))}</span>` : ''}</span>`
-        : b.sistema ? `<span>Colonna migliore <b>${money(SIS.colonnaMigliore(b.sistema, b.freebet))}</b></span><span>Fino a <b>${money(SIS.incassoMassimo(b.sistema, b.freebet))}</b></span>`
-        : `<span>Vincita <b>${money((+b.stake || 0) * ((+b.odds || 0) - (b.freebet ? 1 : 0)))}</b></span>`}</div>
-      ${!settled && !isMulti && !b.sistema ? `<div class="quick">
-        <button class="btn ok" data-action="settle" data-id="${b.id}" data-status="won">✓ Vinta</button>
-        <button class="btn ko" data-action="settle" data-id="${b.id}" data-status="lost">✕ Persa</button>
-        <button class="btn vd" data-action="settle" data-id="${b.id}" data-status="void">↺ Rimb.</button>
+        : b.sistema ? `<span>Colonna migliore <b>${money(SIS.colonnaMigliore(b.sistema, b.freebet))}</b></span><span>Fino a <b class="pos">${money(SIS.incassoMassimo(b.sistema, b.freebet))}</b></span>`
+        : `<span>Vincita <b class="pos">${money((+b.stake || 0) * ((+b.odds || 0) - (b.freebet ? 1 : 0)))}</b></span>`}</footer>
+      ${!settled && !multi && !b.sistema ? `<div class="quick">
+        <button class="btn ok" data-action="settle" data-id="${b.id}" data-status="won">${IC.won}Vinta</button>
+        <button class="btn ko" data-action="settle" data-id="${b.id}" data-status="lost">${IC.lost}Persa</button>
+        <button class="btn vd" data-action="settle" data-id="${b.id}" data-status="void">${IC.void}Rimb.</button>
       </div>` : ''}
-    </div>`;
+    </article>`;
 }
 
 // Riga compatta per una scommessa chiusa: si tocca per aprirla.
@@ -672,7 +679,7 @@ function betRow(b) {
   const meta = [pick, b.bookmaker, b.freebet ? 'Freebet' : '', bonus > 0.004 ? `bonus ${signed(bonus)}` : ''].filter(Boolean).join(' · ');
   const res = b.status === 'void' ? 'Rimborsata' : b.status === 'cashout' ? `Cashout ${signed(p)}` : signed(p);
   return `<button type="button" class="bet-row" data-action="edit-bet" data-id="${b.id}" aria-label="${esc(`${b.event || 'Scommessa'}, ${C.STATUSES[b.status]}, ${signed(p)}`)}">
-    <span class="dot ${b.status}" aria-hidden="true"></span>
+    ${LG.gruppo(partiteDi(b), sportDella(b))}
     <span class="r-main"><span class="r-title">${esc(b.event || b.selection || 'Scommessa')}</span><span class="r-meta">${esc(meta)}</span></span>
     <span class="r-side"><span class="r-odds">${b.sistema ? '' : `@${fmtOdds(b.odds)}`}</span><span class="r-res ${b.status === 'void' ? '' : cls(p)}">${res}</span></span>
   </button>`;
@@ -722,8 +729,7 @@ function renderBets() {
   const pendStake = pend.reduce((a, b) => a + C.realStake(b), 0);
   view.innerHTML = `
     <div class="stack">
-      <div class="spread"><h2>Schedine</h2>
-        <button class="btn small" data-action="paste-signal">Incolla segnale</button></div>
+      ${testata('Le tue schedine', `${pend.length} in corso, ${closed.length} chiuse`, 'schedina', `<button class="btn" data-action="paste-signal">${IC.incolla}Incolla segnale</button>`)}
       ${contoSeg()}
       <div class="filters">
         <input class="search" id="fQ" type="search" aria-label="Cerca nelle schedine" placeholder="Cerca evento, selezione, tag…" value="${esc(f.q)}">
@@ -739,18 +745,18 @@ function renderBets() {
             .map(([k, v]) => `<option value="${k}" ${f.period === k ? 'selected' : ''}>${v}</option>`).join('')}
         </select>
       </div>
-      <div class="card row" style="justify-content:space-around;text-align:center;padding:10px">
-        <div><div class="hint">Scommesse</div><strong>${s.count}</strong></div>
-        <div><div class="hint">Giocato</div><strong class="num">${money(s.staked)}</strong></div>
-        <div><div class="hint">Profitto</div><strong class="num ${cls(s.profit)}">${signed(s.profit)}</strong></div>
-        <div><div class="hint">Yield${s.freebetN ? '*' : ''}</div><strong class="num ${cls(s.yield)}">${pct(s.yield)}</strong></div>
+      <div class="kpis quattro">
+        ${kpi('Scommesse', s.count, '')}
+        ${kpi('Giocato', money(s.staked), '')}
+        ${kpi('Profitto', `<span class="${cls(s.profit)}">${signed(s.profit)}</span>`, '')}
+        ${kpi(`Yield${s.freebetN ? '*' : ''}`, `<span class="${cls(s.yield)}">${pct(s.yield)}</span>`, '')}
       </div>
       ${!list.length ? '<div class="empty">Nessuna scommessa. Tocca + per aggiungerne una.</div>' : ''}
       ${pend.length ? `<section class="stack" style="gap:10px">
-        <div class="sec-head"><h3>In corso · ${pend.length}</h3><span class="hint">${money(pendStake)} in gioco</span></div>
+        <div class="sec-head"><h2>In corso, ${pend.length}</h2><span class="hint">${money(pendStake)} in gioco</span></div>
         <div class="bet-list">${pend.map(betItem).join('')}</div></section>` : ''}
       ${closed.length ? `<section class="stack" style="gap:6px">
-        <div class="sec-head"><h3>Chiuse · ${closed.length}</h3>${s.freebetN ? '<span class="hint">* yield senza freebet</span>' : ''}</div>
+        <div class="sec-head"><h2>Chiuse, ${closed.length}</h2>${s.freebetN ? '<span class="hint">* yield senza freebet</span>' : ''}</div>
         <div class="row-list">${rows}</div></section>` : ''}
       ${closed.length > shown.length ? `<button class="btn" data-action="more-bets">Mostra altre (${closed.length - shown.length})</button>` : ''}
     </div>`;
@@ -1276,9 +1282,8 @@ function renderTools() {
   const group = groups.find((g) => g[2].some(([k]) => k === ui.toolTab)) || groups[0];
   view.innerHTML = `
     <div class="stack">
-      <a href="#settings" class="hint" style="text-decoration:none">← Impostazioni</a>
-      <div class="spread"><h2>Strumenti</h2>
-        <div class="seg" role="group" aria-label="Gruppo di strumenti">${groups.map(([k, l, items]) => `<button class="${group[0] === k ? 'on' : ''}" data-action="tool-tab" data-tab="${group[0] === k ? ui.toolTab : items[0][0]}" aria-pressed="${group[0] === k}">${l}</button>`).join('')}</div></div>
+      <a href="#settings" class="hint indietro">Torna a Impostazioni</a>
+      ${testata('Strumenti', 'Metodi di puntata e calcolatori', 'lavagna', `<div class="seg" role="group" aria-label="Gruppo di strumenti">${groups.map(([k, l, items]) => `<button class="${group[0] === k ? 'on' : ''}" data-action="tool-tab" data-tab="${group[0] === k ? ui.toolTab : items[0][0]}" aria-pressed="${group[0] === k}">${l}</button>`).join('')}</div>`)}
       <div class="tool-tabs" role="tablist">${group[2].map(([k, l]) => `<button role="tab" aria-selected="${ui.toolTab === k}" class="${ui.toolTab === k ? 'on' : ''}" data-action="tool-tab" data-tab="${k}">${l}</button>`).join('')}</div>
       <div id="toolBody"></div>
     </div>`;
@@ -1773,7 +1778,7 @@ function renderStats() {
   const { maxDrawdown } = C.bankrollSeries(bets, []);
   const periodSeg = `<div class="seg" role="group" aria-label="Periodo delle statistiche">${STAT_PERIODS.map(([k, l]) => `<button class="${k === per ? 'on' : ''}" data-action="stat-period" data-period="${k}" aria-pressed="${k === per}">${l}</button>`).join('')}</div>`;
   if (!s.settled) {
-    view.innerHTML = `<div class="stack"><div class="spread"><h2>Statistiche</h2>${periodSeg}</div>
+    view.innerHTML = `<div class="stack">${testata('Le tue statistiche', '', 'podio', periodSeg)}
       ${contoSeg()}
       <div class="card empty">${d.bets.some(C.isSettled) ? 'Nessuna scommessa chiusa in questo periodo.' : 'Le statistiche compaiono dopo le prime scommesse chiuse: registra una scommessa e segnane l\'esito.'}</div></div>`;
     return;
@@ -1812,7 +1817,7 @@ function renderStats() {
 
   view.innerHTML = `
     <div class="stack">
-      <div class="spread"><h2>Statistiche</h2>${periodSeg}</div>
+      ${testata('Le tue statistiche', `${s.settled} scommesse chiuse${from ? ' nel periodo' : ' finora'}`, 'podio', periodSeg)}
       ${contoSeg()}
       <div class="kpis">
         ${kpi('Profitto', `<span class="${cls(s.profit)}">${signed(s.profit)}</span>`, s.freebetN ? `di cui freebet ${signed(s.freebetProfit)}` : `${s.settled} scommesse chiuse`, 'profit')}
@@ -1905,7 +1910,7 @@ function renderBankroll() {
     : [TX_TYPES[t.type], t.bookmaker].filter(Boolean).join(' · '));
   view.innerHTML = `
     <div class="stack">
-      <div class="spread"><h2>Bankroll</h2><a class="btn small" href="#settings">${GEAR} Impostazioni</a></div>
+      ${testata('Il tuo bankroll', 'Conti, depositi, prelievi e rettifiche', 'monete')}
       ${contoSeg()}
       <div class="kpis bank-kpis">
         ${kpi('Saldo', money(b.balance), `disponibile ${money(b.available)}`)}
@@ -1961,8 +1966,6 @@ function currentBalanceOf(book) {
 }
 
 // ---------- IMPOSTAZIONI ----------
-const GEAR = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
-
 function toolsCard() {
   const items = [['masaniello', 'Masaniello'], ['cycles', 'Cicli'], ['sim', 'Simulatore'], ['kelly', 'Kelly'], ['value', 'Valore'], ['surebet', 'Surebet']];
   return `<div class="card stack"><h3>Strumenti</h3>
@@ -1974,10 +1977,10 @@ function renderSettings() {
   const d = store.get();
   const s = d.settings;
   const cfg = sync.getConfig();
-  const theme = localStorage.getItem('bankbet.theme') || 'dark';
+  const theme = localStorage.getItem('bankbet.theme') || 'light';
   view.innerHTML = `
     <div class="stack">
-      <h2>Impostazioni</h2>
+      ${testata('Impostazioni', 'Piano, rischio, menù, sincronizzazione e aspetto', 'fischietto')}
       ${installCard()}
       ${toolsCard()}
       <div class="card stack">
@@ -2055,7 +2058,7 @@ function renderSettings() {
           </div>
           <input type="file" id="importFile" accept="application/json,.json" hidden>
           <label class="field">Tema
-            <select id="themeSel">${[['dark', 'Scuro'], ['light', 'Chiaro'], ['auto', 'Automatico (come il sistema)']].map(([k, l]) => `<option value="${k}" ${theme === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+            <select id="themeSel">${[['light', 'Chiaro'], ['dark', 'Scuro'], ['auto', 'Automatico (come il sistema)']].map(([k, l]) => `<option value="${k}" ${theme === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           <div class="hint">I dati sono salvati nel browser di questo dispositivo. Senza sincronizzazione, esporta periodicamente un backup.</div>
           <button class="btn danger" data-action="reset">Cancella tutti i dati locali</button>
         </div>
@@ -2400,6 +2403,7 @@ function updateSyncBtn(state) {
   syncBtn.hidden = !sync.isConfigured(cfg);
   syncBtn.classList.toggle('spin', state === 'run');
   syncBtn.classList.toggle('err', state === 'err' || (!state && !!cfg.lastError));
+  $('#topSync').textContent = cfg.lastError ? 'Sincronizzazione non riuscita' : cfg.lastSync ? `Aggiornato alle ${new Date(cfg.lastSync).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}` : '';
   syncBtn.title = cfg.lastError ? `Errore: ${cfg.lastError}` : cfg.lastSync ? `Sincronizzato ${new Date(cfg.lastSync).toLocaleString('it-IT')}` : 'Sincronizza';
 }
 
@@ -2408,6 +2412,7 @@ async function runSync(verbose = false) {
   updateSyncBtn('run');
   try {
     const r = await sync.sync();
+    caricaLoghi();
     updateSyncBtn();
     if (verbose) toast(r.pulled || r.pushed ? 'Sincronizzato ✓' : 'Già aggiornato ✓');
   } catch (e) {
@@ -2434,8 +2439,32 @@ store.onChange(({ fromSync }) => {
 dialog.addEventListener('close', () => render());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && sync.getConfig().auto) runSync(false);
+  if (document.visibilityState === 'visible') caricaLoghi();
 });
 window.addEventListener('online', () => sync.getConfig().auto && runSync(false));
+
+// ---------- Loghi delle squadre ----------
+// Cambiano di rado: si tengono sul dispositivo e si rileggono dal repository dei dati una volta al giorno.
+const CACHE_LOGHI = 'bankbet-loghi-v1';
+let loghiDel = '';
+async function caricaLoghi() {
+  const cfg = sync.getConfig(), oggi = today();
+  if (loghiDel === oggi || !sync.isConfigured(cfg)) return;
+  const usa = (doc) => { LG.imposta(doc); if (!dialog.open) render(); };
+  const cache = await globalThis.caches?.open(CACHE_LOGHI).catch(() => null);
+  const nota = await cache?.match(LG.FILE_LOGHI);
+  if (nota && !loghiDel) usa(await nota.json());
+  if (loghiDel === oggi) return;
+  if (nota?.headers.get('X-Giorno') === oggi) { loghiDel = oggi; return; }
+  if (!navigator.onLine) return;
+  loghiDel = oggi;
+  try {
+    const r = await sync.fetchFile(cfg, LG.FILE_LOGHI, nota?.headers.get('X-Etag') || null);
+    if (r.data) usa(r.data);
+    const testo = r.data ? JSON.stringify(r.data) : r.same ? await (await cache.match(LG.FILE_LOGHI)).text() : '';
+    if (testo) await cache?.put(LG.FILE_LOGHI, new Response(testo, { headers: { 'X-Giorno': oggi, 'X-Etag': r.etag || nota?.headers.get('X-Etag') || '' } }));
+  } catch { loghiDel = nota ? 'prima' : ''; } // senza rete restano quelli di ieri, o le maglie neutre
+}
 
 // ---------- Installazione come app ----------
 // Chrome/Edge segnalano con "beforeinstallprompt" che l'app si può installare: lo teniamo da parte
@@ -2466,7 +2495,7 @@ function installCard() {
     <h3>Installa come app</h3>
     <p class="hint" style="margin:0">Con l’app installata BankBet si apre a schermo intero dall’icona, funziona offline e su Android compare nel menu “Condividi” per i segnali.</p>
     <div class="row">
-      ${isIOS() ? '' : `<button class="btn primary" data-action="install">⬇ Installa l’app</button>`}
+      ${isIOS() ? '' : `<button class="btn primary" data-action="install">Installa l’app</button>`}
       ${installEvt ? '<span class="hint">Pronta per l’installazione</span>' : ''}
     </div>
     <div class="hint">${how}</div>
@@ -2494,9 +2523,9 @@ async function appVersion() {
 // ---------- Tema / avvio ----------
 function applyTheme() {
   const t = localStorage.getItem('bankbet.theme');
-  if (t === 'light' || t === 'auto') document.documentElement.dataset.theme = t;
+  if (t === 'dark' || t === 'auto') document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
-  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--top').trim();
   if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyTheme(); render(); });
@@ -2512,12 +2541,14 @@ window.addEventListener('resize', () => {
 });
 
 SGN.init({
+  testata,
   esc, fmtOdds, openSignal, getBets: () => { const d = store.get(); return d.bets.filter((b) => !d.deleted?.[b.id]); },
   rerender: () => { if (current() === 'signals') render(); }, isActive: () => current() === 'signals',
   setNavDot: (on) => $('#tabs a[data-view="signals"]')?.classList.toggle('has-new', on),
 });
 const fileLive = {}; // i file della VM gia' letti, con l'ETag: se non cambiano GitHub risponde 304
 LV.init({
+  logo: LG.logo, immagine: '<img src="img/tabellone.webp" alt="">',
   esc, money, fmtOdds, contoSeg, statuses: C.STATUSES, orario: SGN.orario, sport: SGN.sport, comp: SGN.comp,
   getBets: () => { const d = viewData(); return d.bets.filter((b) => !d.deleted?.[b.id]); },
   chiusura: "Qui niente viene salvato: l'esito di ogni schedina lo chiude la VM, o tu da Schedine.",
@@ -2543,6 +2574,7 @@ LAB.init({
 });
 applyTheme();
 if (!handleIncoming()) render();
+caricaLoghi();
 if (current() !== 'signals') SGN.load();     // solo per il pallino dei segnali nuovi
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && current() !== 'signals') SGN.load();
