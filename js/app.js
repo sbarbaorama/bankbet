@@ -642,14 +642,14 @@ function betItem(b) {
   const multi = !!b.legs?.length;
   const partite = partiteDi(b);
   const tipo = b.sistema ? 'Sistema' : multi ? `Multipla di ${partite.length}` : 'Singola';
-  const quando = b.date === today() ? '' : `${fmtDate(b.date).slice(0, 5)}`;
   const meta = [(multi || b.sistema) && !/^(multipla|sistema)\b/i.test(b.event || '') ? b.event : '', b.sport, b.competition, b.sistema ? SIS.descrizione(b.sistema) : '', STRAT_LABEL[b.strategy]].filter(Boolean).join(', ');
   const pick = (l) => {
     const st = l === b ? '' : l.status || 'pending';
     return `<span class="pick ${st}" title="${esc(l.market || '')}">${IC[st] || ''}<span>${esc(LV.nomePick(l))}</span></span><span class="odds">${fmtOdds(l.odds)}</span>`;
   };
   const riga = (x) => {
-    const due = LG.squadre(x.evento), ora = SGN.orario(x.evento, b.date, x.sport).slice(11, 16);
+    const due = LG.squadre(x.evento), inizio = SGN.orario(x.evento, b.date, x.sport), ora = inizio.slice(11, 16);
+    const quando = fmtDate(inizio.slice(0, 10) || b.date).slice(0, 5);   // il giorno sempre: di notte la sola ora non basta
     return `<li><span class="ora">${ora || quando}${ora && quando ? `<small>${quando}</small>` : ''}</span>
       <span class="sqs">${due ? due.map((n) => `<span>${LG.logo(x.sport, n, x.comp)}<b>${esc(n)}</b></span>`).join('') : `<span><b>${esc(x.evento || x.selection || 'Scommessa')}</b></span>`}${x.score ? `<small>${esc(x.score)}</small>` : ''}</span>
       <span class="esiti">${x.picks.map(pick).join('')}</span></li>`;

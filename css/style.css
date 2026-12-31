@@ -674,6 +674,8 @@ button.sg-choice.main:hover { background: color-mix(in srgb, var(--accent) 84%, 
 .sg-row:last-child { border-bottom: 0; }
 .sg-row-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sg-row-l b { font-weight: 700; }
+/* sul telefono la riga va a capo: con giorno e ora la scelta e la quota restavano tagliate */
+@media (max-width: 599px) { .sg-row-l { white-space: normal; } }
 .sg-row-r { flex: none; font-family: var(--stretto); font-weight: 600; white-space: nowrap; }
 .sg-row-r .pos { color: var(--pos); }
 .sg-row-r .neg { color: var(--neg); }

@@ -109,3 +109,11 @@ test('Ping pong: i segnali di pingpong.json stanno nel Feed e nel Rendimento con
   assert.match(await mostra('rend', progetti), /Ping pong[\s\S]*profitto −0,60 u/);
   ping = null;
 });
+
+test('Feed: ogni segnale ha giorno e ora, prima e dopo la partita', async () => {
+  const ieri = new Date(Date.now() - 864e5 - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+  const html = await mostra('feed', { betwin: { pronostici: [betwin(), betwin({ quando: `${ieri}T21:15`, evento: 'Bari - Pisa' })] } });
+  assert.match(html, /01\/01 18:00/);
+  assert.match(html, /In arrivo · 1 in attesa/);
+  assert.ok(html.includes(`${ieri.slice(8)}/${ieri.slice(5, 7)} 21:15`));
+});

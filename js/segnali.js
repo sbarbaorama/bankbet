@@ -138,6 +138,9 @@ const sgn = (x, d = 1) => (x == null ? '–' : `${x > 0 ? '+' : x < 0 ? '−' : 
 const cls = (x) => (x == null ? '' : x > 0 ? 'pos' : x < 0 ? 'neg' : '');
 const localIso = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
 const hhmm = (s) => String(s || '').slice(11, 16);
+const ggmm = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '');
+// Giorno e ora di un segnale: sempre tutti e due, perché dopo mezzanotte la sola ora non basta.
+const quandoTesto = (item) => [ggmm(startTime(item) || item.giorno), hhmm(startTime(item))].filter(Boolean).join(' ');
 const dayLabel = (iso) => {
   const t = localIso().slice(0, 10);
   const y = localIso(new Date(Date.now() - 864e5)).slice(0, 10);
@@ -283,7 +286,7 @@ function itemCard(item, bets) {
   if (item.progetto === 'totalcorner') {
     const live = item.acceso;
     const score = item.risultato || (item.gol ? 'gol' : '0-0');
-    const right = `${esc(item.minuto ?? '–')}' ${esc(item.tempo || '')} · ${esc(score)}`;
+    const right = `${ggmm(item.giorno)} · ${esc(item.minuto ?? '–')}' ${esc(item.tempo || '')} · ${esc(score)}`;
     const bits = [];
     if (!live && item.chiusura) bits.push(`segnale ${esc(item.chiusura)}`);
     if (item.gol) bits.push(`gol ${esc(item.gol.squadra)} al ${esc(item.gol.minuto)}'`);
@@ -294,7 +297,7 @@ function itemCard(item, bets) {
       <div class="sg-choices">${item.scelte.map((c, k) => choiceButton(item, c, k, bets)).join('')}</div></article>`;
   }
   const c = item.scelte[0];
-  const right = [hhmm(item.quando), c.quota_agg_ora ? `quota agg. ${hhmm(c.quota_agg_ora)}` : ''].filter(Boolean).join(' · ');
+  const right = [quandoTesto(item), c.quota_agg_ora ? `quota agg. ${hhmm(c.quota_agg_ora)}` : ''].filter(Boolean).join(' · ');
   const odds = c.quota ? `<b class="sg-odds"${item.con_volley ? ' title="quota stimata: il volley non ha quota"' : ''}>@${item.con_volley ? '≈' : ''}${fmtOdds(c.quota_agg || c.quota)}</b>${c.quota_agg ? ` <s class="sg-old" title="quota del mattino">${fmtOdds(c.quota)}</s>` : ''}`
     : c.quota_equa ? `<span class="sg-old" title="1/probabilità del modello: conviene solo una quota più alta">quota equa ${fmtOdds(c.quota_equa)}</span>`
       : '<span class="sg-old">quota da inserire</span>';
@@ -334,7 +337,7 @@ function closedRow(item, bets) {
     right = e ? `<span class="${e[1]}">${e[0]}${item.risultato ? ` ${esc(item.risultato)}` : ` ${e[2]}`}</span>` : '<span class="muted">in corso</span>';
   }
   const reg = item.scelte.some((x) => isRegistered(x, bets));
-  return `<div class="sg-row"><span class="sg-row-l">${projDot(item.progetto)}${loghiDi(item)}<b>${esc(item.evento)}</b> <span class="muted">· ${detail}</span>${reg ? ' <span class="sg-mine" title="registrata in BankBet">●</span>' : ''}</span><span class="sg-row-r">${right}</span></div>`;
+  return `<div class="sg-row"><span class="sg-row-l">${projDot(item.progetto)}<span class="mono muted">${esc(quandoTesto(item))}</span>${loghiDi(item)}<b>${esc(item.evento)}</b> <span class="muted">· ${detail}</span>${reg ? ' <span class="sg-mine" title="registrata in BankBet">●</span>' : ''}</span><span class="sg-row-r">${right}</span></div>`;
 }
 
 const label = (l, r = '') => `<div class="sg-label"><span>${l}</span>${r ? `<span>${r}</span>` : ''}</div>`;
@@ -364,7 +367,7 @@ function renderFeed() {
     .map(([k, l]) => `<button class="sg-chip${ui.filter === k ? ' on' : ''}" data-action="sg-filter" data-f="${k}" aria-pressed="${ui.filter === k}">${l}${counts[k] ? ` ${counts[k]}` : ''}</button>`).join('');
   let html = `<div class="sg-chips">${chips}</div>`;
   if (live.length) html += label('Live ora') + live.map((p) => itemCard(p, bets)).join('');
-  if (open.length) html += label(`Oggi · ${open.length} in attesa`) + open.map((p) => itemCard(p, bets)).join('');
+  if (open.length) html += label(`${open.every((p) => p.giorno === today) ? 'Oggi' : 'In arrivo'} · ${open.length} in attesa`) + open.map((p) => itemCard(p, bets)).join('');
   for (const [day, list] of byDay) {
     const choices = list.flatMap((p) => p.scelte).filter((c) => c.esito === 'won' || c.esito === 'lost');
     const ok = choices.filter((c) => c.esito === 'won').length;
