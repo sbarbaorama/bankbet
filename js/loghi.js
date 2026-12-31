@@ -16,8 +16,8 @@ const lega = (t) => semplice(String(t ?? '')
 // «Trento Women» usa il logo di «Trento» se il suo non c'è.
 const senzaSesso = (t) => t.replace(/ (women|w|f|\(f\)|\(w\)|femminile|men|m)$/, '');
 
-// 'calcio', 'basket', 'volley' oppure '' (tennis, misto, sconosciuto).
-export const codice = (sport) => ({ calcio: 'calcio', basket: 'basket', volley: 'volley', pallavolo: 'volley' })[semplice(sport)] || '';
+// 'calcio', 'basket', 'volley', 'pingpong' (senza loghi, ha la racchetta) oppure '' (tennis, misto, sconosciuto).
+export const codice = (sport) => ({ calcio: 'calcio', basket: 'basket', volley: 'volley', pallavolo: 'volley', 'ping pong': 'pingpong', 'ping-pong': 'pingpong', pingpong: 'pingpong', tennistavolo: 'pingpong', 'tennis tavolo': 'pingpong' })[semplice(sport)] || '';
 
 // Mette in uso il documento { aggiornate, colonne, calcio, basket, volley, foglio }: il foglio è un webp in base64 con tutti i loghi.
 export function imposta(doc, radice = globalThis.document?.documentElement) {
@@ -43,10 +43,11 @@ export function squadre(evento) {
 }
 
 // ---------- HTML ----------
-// Maniche corte per calcio e pallavolo, canotta per il basket.
+// Maniche corte per calcio e pallavolo, canotta per il basket, racchetta per il ping pong.
 const SAGOMA = {
   calcio: 'M8.2 3 3 5.8l1.8 5.4L7 10.4V21h10V10.4l2.2.8L21 5.8 15.8 3c-1.4 1.9-6.2 1.9-7.6 0Z',
   basket: 'M7.2 3c.3 3.8-.5 5.8-2.2 7.8V21h14V10.8C17.3 8.8 16.5 6.8 16.8 3h-2.6c0 4.4-4.4 4.4-4.4 0Z',
+  pingpong: 'M15.6 3.6a6.6 6.6 0 0 1 2.2 9.9c-1.6 1.9-3.6 2.4-5.4 2.2L7.6 20.6a1.7 1.7 0 0 1-2.5-2.4l4.6-5C9 11 9 8.5 10.4 6.3a6.6 6.6 0 0 1 5.2-2.7Z',
 };
 const segno = (n) => `<i class="logo vero" style="--x:${n % LOGHI.colonne};--y:${Math.floor(n / LOGHI.colonne)}" aria-hidden="true"></i>`;
 

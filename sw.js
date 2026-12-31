@@ -8,7 +8,7 @@ const SHELL = [
   'js/app.js', 'js/store.js', 'js/calc.js', 'js/sync.js', 'js/chart.js', 'js/staking.js', 'js/signals.js', 'js/segnali.js', 'js/laboratorio.js', 'js/mercati.js', 'js/sistema.js', 'js/conti.js', 'js/piani.js', 'js/diretta.js', 'js/live.js',
   'js/loghi.js',
   'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2', 'fonts/archivo-narrow-latin.woff2', 'fonts/archivo-narrow-latin-ext.woff2',
-  'img/icona.webp', 'img/monete.webp', 'img/podio.webp', 'img/tabellone.webp', 'img/schedina.webp', 'img/lavagna.webp', 'img/fischietto.webp', 'img/pallone-calcio.webp', 'img/pallone-basket.webp', 'img/pallone-volley.webp',
+  'img/icona.webp', 'img/monete.webp', 'img/podio.webp', 'img/tabellone.webp', 'img/schedina.webp', 'img/lavagna.webp', 'img/fischietto.webp', 'img/pallone-calcio.webp', 'img/pallone-basket.webp', 'img/pallone-volley.webp', 'img/pallone-pingpong.webp',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 

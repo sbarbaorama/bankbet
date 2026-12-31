@@ -14,6 +14,8 @@ test('accenti, sport con due nomi e squadre femminili', () => {
   assert.equal(L.numero('Calcio', ' Atlético  Madrid', '', dati), 5);
   assert.equal(L.numero('Pallavolo', 'Trento Women', '', dati), 7);
   assert.equal(L.numero('Tennis', 'Rangers', '', dati), null);
+  assert.equal(L.numero('Ping pong', 'Rangers', '', dati), null);
+  assert.match(L.pallone('Ping pong'), /pallone-pingpong/);
   assert.equal(L.numero('Calcio', 'Sconosciuta', '', dati), null);
 });
 

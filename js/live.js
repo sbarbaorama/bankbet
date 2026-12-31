@@ -148,7 +148,7 @@ function cartaPartita(e) {
     p?.finale && p.novanta ? `al 90': ${p.punti.join('-')}` : '',
     p && !p.novanta ? 'andata ai supplementari: controlla il risultato al 90\'' : '',
     p?.fonte === 'vm' && gioco ? (p.vecchia ? `ultimo dato delle ${p.letta}` : `dalla VM, letto alle ${p.letta}`) : '',
-    p ? '' : /pallavolo|volley/i.test(e.sport || '') ? (e.inizio < Date.now() ? 'la VM non ha ancora letto i punti' : 'i punti arrivano dalla VM quando la partita inizia') : !Number.isFinite(e.inizio) ? 'partita non trovata: controlla i nomi delle squadre' : e.inizio < Date.now() ? 'diretta non trovata: l\'esito arriva dalla VM' : '',
+    p ? '' : /pallavolo|volley/i.test(e.sport || '') ? (e.inizio < Date.now() ? 'la VM non ha ancora letto i punti' : 'i punti arrivano dalla VM quando la partita inizia') : e.sport && !/calcio|basket|misto/i.test(e.sport) ? 'per questo sport non c\'è la diretta: segna tu l\'esito' : !Number.isFinite(e.inizio) ? 'partita non trovata: controlla i nomi delle squadre' : e.inizio < Date.now() ? 'diretta non trovata: l\'esito arriva dalla VM' : '',
   ].filter(Boolean);
   return `<article class="lv-match ${e.picks ? '' : 'sola'} ${gioco ? 'gioco' : ''} ${nuovi.has(p?.id) ? 'gol' : ''}">
     <div class="lv-stato"><b>${esc(stato || '–')}</b>${nuovi.has(p?.id) ? '<span class="lv-gol">GOL</span>' : ''}${e.giocata ? '<span class="lv-tua">giocata</span>' : ''}</div>

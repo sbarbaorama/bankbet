@@ -23,7 +23,8 @@ export function emptyData() {
       targetWin: 10,
       kellyAdaptive: false,
       maxExposurePct: 0,
-      sports: ['Calcio', 'Basket', 'Tennis', 'Pallavolo'],
+      sports: ['Calcio', 'Basket', 'Tennis', 'Pallavolo', 'Ping pong'],
+      sportAggiunti: 1,
       defaultSport: 'Calcio',
       bookmakers: ['Bet365', 'Betflag', 'Sisal', 'Goldbet', 'Planetwin365'],
       defaultBookmaker: 'Bet365',
@@ -42,9 +43,15 @@ export function emptyData() {
 function normalize(d) {
   const base = emptyData();
   d = d && typeof d === 'object' ? d : {};
+  const settings = { ...base.settings, ...(d.settings || {}) };
+  // il ping pong è arrivato dopo: entra una volta sola nell'elenco già salvato, poi chi lo toglie non lo ritrova
+  if (d.settings && !d.settings.sportAggiunti) {
+    settings.sportAggiunti = 1;
+    if (Array.isArray(settings.sports) && settings.sports.length && !settings.sports.some((s) => /^(ping[ -]?pong|tennis ?tavolo)$/i.test(s))) settings.sports = [...settings.sports, 'Ping pong'];
+  }
   return {
     version: 1,
-    settings: { ...base.settings, ...(d.settings || {}) },
+    settings,
     bets: Array.isArray(d.bets) ? d.bets : [],
     transactions: Array.isArray(d.transactions) ? d.transactions : [],
     masaniello: Array.isArray(d.masaniello) ? d.masaniello : [],
