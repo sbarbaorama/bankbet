@@ -15,7 +15,7 @@ globalThis.fetch = async (url) => (String(url).includes('/pronostici.json')
 const SGN = await import('../js/segnali.js');
 SGN.init({
   esc: (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), fmtOdds: (x) => x.toFixed(2).replace('.', ','),
-  openSignal() {}, getBets: () => [], rerender() {}, isActive: () => false, setNavDot() {},
+  openSignal() {}, getBets: () => [], rerender() {}, isActive: () => false, setNavDot() {}, testata: () => '',
 });
 
 async function mostra(sub, progetti) {
@@ -82,7 +82,7 @@ test('Rendimento: i mercati hanno la loro scheda, con centrate, previste e ROI p
     'Over/Under': { etichetta: 'Over/Under', chiusi: 20, centrati: 10, previsti: 55, profitto: -0.6, roi: -3, con_quota: 18 },
     Multigol: { etichetta: 'Multigol', chiusi: 8, centrati: 4, previsti: 52, profitto: null, roi: null, con_quota: 0 } } } };
   const html = await mostra('rend', { mercati: { pronostici: partita, rendimento } });
-  assert.match(html, /MERCATI/);
+  assert.match(html, /Mercati/);
   assert.match(html, /10\/20 · prev\. 55%/);
   assert.match(html, /ROI −3,0% su 18/);
   assert.match(html, /senza quota/);

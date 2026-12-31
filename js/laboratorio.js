@@ -8,6 +8,7 @@
 //   - Calibrazione: probabilità previste contro centrate e soglie del config.ini. Una modifica diventa una
 //     richiesta richieste/cfg-<id>.json: la VM la applica entro 2 minuti e ripubblica il laboratorio.
 
+import { gruppo } from './loghi.js';
 import * as sync from './sync.js';
 
 const REQ_KEY = 'bankbet.lab.richieste';
@@ -303,7 +304,7 @@ function giocataRow(r, bets) {
     <div class="lab-time"><span class="mono">${esc(hhmm(g.inizio)) || '—'}</span><i class="sg-dot" style="background:${proj.color}" title="${esc(proj.label)}"></i></div>
     <div class="lab-main">
       <div class="lab-meta">${esc(proj.label)}${g.comp ? ` · ${esc(g.comp)}` : ''}</div>
-      <div class="lab-title">${esc(g.evento)}</div>
+      <div class="lab-title">${gruppo(g.selezioni?.length ? g.selezioni.map((s) => ({ sport: g.sport, ...s })) : [g], g.sport)}${esc(g.evento)}</div>
       <div class="lab-what">${what} <span class="lab-q">@${quota}</span></div>
       <div class="lab-nums"><span title="probabilità del modello → corretta con la calibrazione">prob ${nf(g.prob, 0)}% → <b>${nf(g.prob_cal, 0)}%</b></span><span class="${poco ? 'muted' : 'pos'}">${valore}</span>${poco ? `<span class="lab-tag">${!g.quota ? 'senza quota' : g.stimata ? 'quota stimata' : 'poco conveniente'}</span>` : ''}</div>
       ${note.length ? `<div class="lab-note">${note.join(' · ')}</div>` : ''}

@@ -37,7 +37,8 @@ Web app (PWA) per registrare scommesse e gestire il bankroll. Funziona su PC e s
 - **Strumenti** (in Impostazioni): calcolatore Kelly, margine del bookmaker e quote eque, valore atteso (EV), surebet/dutching.
 - **Statistiche**: per periodo (30 giorni, 3 mesi, mese, anno, tutto); yield, ROI, win rate, drawdown massimo, serie, CLV e confronto tra profitto atteso e reale; profitto mensile; analisi per sport, competizione, mercato, bookmaker, strategia, fascia di quota, tag, giorno della settimana.
 - **Gestione del rischio**: stop-loss giornaliero e settimanale, stop-win giornaliero, obiettivo mensile.
-- **Aspetto**: tema scuro predefinito, chiaro o automatico, contrasti verificati (WCAG AA); spiegazione dei termini (i) toccando le etichette.
+- **Loghi delle squadre** (`js/loghi.js`): letti una volta al giorno da `loghi.json` nel repository privato dei dati, dove li mette `strumenti/loghi.py` di pronos_code. Restano sul dispositivo e non stanno mai in questo repository, che è pubblico. Chi non ha il logo ha una maglia neutra.
+- **Aspetto**: grafica rosa della stessa famiglia di Pronos, chiara (predefinita), scura o automatica, contrasti verificati (WCAG AA); spiegazione dei termini (i) toccando le etichette.
 - **Impostazioni** separate dal Bankroll (icona a ingranaggio): staking, limiti, menù, sincronizzazione, backup e tema.
 - **Dati**: salvati nel browser; backup/ripristino JSON, esportazione CSV (compatibile con Excel in italiano), sincronizzazione opzionale tra dispositivi tramite un repository GitHub privato.
 
