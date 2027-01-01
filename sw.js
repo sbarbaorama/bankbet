@@ -1,7 +1,7 @@
 // Service worker: l'app funziona offline partendo dai file salvati (cache-first).
 // Ogni pubblicazione cambia CACHE: il nuovo service worker scarica i file aggiornati direttamente
 // dal server (senza passare dalla cache HTTP), si attiva subito e l'app mostra "Aggiorna".
-const CACHE = 'bankbet-v46';
+const CACHE = 'bankbet-v47';
 const LOGHI = 'bankbet-loghi-v1'; // i loghi letti dal repository privato (js/app.js): restano da una versione all'altra
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',

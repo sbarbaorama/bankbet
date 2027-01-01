@@ -167,3 +167,17 @@ test('tutte le partite: senza doppioni, per campionato', () => {
   const e = D.elenco(); e.metti('Farul - Rapid', '2026-12-29T20:00', 'Calcio', 'Liga I (RO)');
   assert.equal(e.comp('Farul - Rapid', '2026-12-29', 'Calcio'), 'Liga I (RO)'); assert.equal(e.comp('Farul - Rapid', '2026-12-29', 'Pallavolo'), '');
 });
+
+test('cartellini: giallo 1, rosso 2, in gioco e a fine partita; senza dettagli non si giudicano', () => {
+  const g = (tid) => ({ team: { id: tid }, clock: { displayValue: "30'" }, yellowCard: true }), r = { team: { id: '1' }, clock: { displayValue: "50'" }, redCard: true };
+  const di = (stato, punti, details) => D.daEspn({ events: [ev(9, 'Inter', 'Lecce', '2026-12-29T19:45Z', stato === 'in' ? 'STATUS_SECOND_HALF' : 'STATUS_FULL_TIME', stato, "60'", 2, punti, { corner: [1, 1], details })] }, 'Calcio')[0];
+  const va = (selection, p) => { const v = D.andamento({ market: 'Cartellini', selection }, 'Inter - Lecce', 'Calcio', p); return `${v.stato} | ${v.serve}`; };
+  const p = di('in', [0, 0], [g('1'), g('2'), r]);
+  assert.equal(p.cartellini, 4);
+  assert.equal(va('Over 3.5', p), 'won | '); assert.equal(va('Over 4.5 cartellini', p), 'no | manca 1 cartellino'); assert.equal(va('Over 5.5', p), 'no | mancano 2 cartellini');
+  assert.equal(va('Under 4.5', p), 'si | cade con un altro cartellino'); assert.equal(va('Under 3.5', p), 'lost | ');
+  assert.equal(va('Under 4.5', di('post', [0, 0], [g('1'), g('2'), r])), 'won | ');
+  assert.equal(va('Under 4.5', di('in', [0, 0], [])), 'si | cade con altri 5 cartellini');
+  // gol senza dettagli, o finita senza nessun cartellino: il campionato non li ha
+  assert.equal(va('Under 4.5', di('in', [1, 0], [])), 'ignoto | '); assert.equal(va('Under 4.5', di('post', [0, 0], [])), 'ignoto | ');
+});
