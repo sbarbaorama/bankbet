@@ -3,7 +3,7 @@
 // Fonti: ESPN (calcio e NBA, letta dal browser senza chiave: punteggio, minuto, corner, marcatori), live.json, che la VM
 // scrive ogni 5 minuti (betting_max/core/live.py) e copre campionati che ESPN non ha, e live_volley.json per la pallavolo
 // (betting_max/volleybet/live.py, ogni 5 minuti). Tutte diventano "partite":
-//   { id, sport, casa, osp, comp, inizio: ms, fase: 'pre'|'gioco'|'fine'|'stop', momento, punti: [casa, osp], corner, tempo: gol del 1° tempo,
+//   { id, sport, casa, osp, comp, inizio: ms, fase: 'pre'|'gioco'|'fine'|'stop', momento, punti: [casa, osp], corner, cartellini (giallo 1, rosso 2, come Bet365), tempo: gol del 1° tempo,
 //     primo: true finche' il primo tempo non e' finito, novanta: false se dopo i supplementari non si conosce il punteggio al 90', eventi, fonte }
 // Nella pallavolo punti = set vinti e parziali = punti di ogni set, l'ultimo e' quello in corso.
 //
@@ -134,7 +134,7 @@ export function daEspn(doc, sport) {
     const ferma = /POSTPONED|CANCEL|ABANDON|SUSPEND|FORFEIT|DELAY/.test(nome);
     const p = {
       id: `espn:${e.id}`, sport, casa: h.team?.displayName || '', osp: a.team?.displayName || '', comp: c.altGameNote || (sport === 'Basket' ? 'NBA' : ''), inizio: Date.parse(e.date),
-      fase: ferma ? 'stop' : stato === 'post' ? 'fine' : stato === 'in' ? 'gioco' : 'pre', momento: '', punti: null, corner: null, tempo: null, primo: false, novanta: true, eventi: [], fonte: 'espn',
+      fase: ferma ? 'stop' : stato === 'post' ? 'fine' : stato === 'in' ? 'gioco' : 'pre', momento: '', punti: null, corner: null, cartellini: null, tempo: null, primo: false, novanta: true, eventi: [], fonte: 'espn',
     };
     if (DONNE.test(p.comp)) { p.casa += ' W'; p.osp += ' W'; }
     if (p.fase === 'stop') p.momento = /POSTPONED/.test(nome) ? 'rinviata' : /CANCEL/.test(nome) ? 'annullata' : /ABANDON/.test(nome) ? 'interrotta' : 'sospesa';
@@ -169,6 +169,10 @@ function calcioEspn(p, st, nome, dettagli, h, a) {
   const k = [statEspn(h, 'wonCorners'), statEspn(a, 'wonCorners')];
   // dopo il 90' i corner comprendono i supplementari
   if (k.every(Number.isFinite) && !oltre) p.corner = k[0] + k[1];
+  // il secondo giallo di chi viene espulso non c'e' fra i dettagli, come nella regola di Bet365. Senza dettagli dei gol, o a fine partita senza
+  // nessun cartellino, il campionato non li ha: non si giudica
+  const cart = dettagli.reduce((n, d) => n + (d.redCard ? 2 : d.yellowCard ? 1 : 0), 0);
+  if (completi && !oltre && (cart || p.fase === 'gioco')) p.cartellini = cart;
   p.momento = p.fase === 'fine' ? (oltre ? 'finita ai suppl.' : 'finita') : oltre ? (/SHOOTOUT|PEN/.test(nome) ? 'rigori' : 'suppl.') : /HALFTIME/.test(nome) ? 'intervallo' : st.displayClock || 'in gioco';
   p.eventi = dettagli.filter((d) => (d.scoringPlay && !d.shootout) || d.redCard).map((d) => ({
     min: d.clock?.displayValue || '', lato: lato(d), rosso: !!d.redCard, nome: d.athletesInvolved?.[0]?.shortName || '', nota: d.ownGoal ? 'autogol' : d.penaltyKick ? 'rigore' : '',
@@ -312,6 +316,13 @@ const cosa = (pick) => (norm(pick.market) === 'corner' || /corner/i.test(pick.se
 // Come sta andando un pronostico: { stato, certo, serve }. stato: won, lost, void (certi), si, no (con il risultato di adesso), bilico (pallavolo in parita'), attesa (non iniziata),
 // stop (rinviata o sospesa), ignoto (da qui non si puo' dire).
 export function andamento(pick, evento, sport, p) {
+  // i cartellini si contano come i corner: cambia solo il numero da guardare
+  if (/cartellin/i.test(`${pick.market} ${pick.selection}`) && p?.sport === 'Calcio' && !chiuso(pick.status)) {
+    const s = String(pick.selection || '').replace(/\s*cartellini$/i, '');
+    if (!/^(over|under)\s*\d+(?:[.,]\d+)?$/i.test(s)) return { stato: p.fase === 'pre' ? 'attesa' : p.fase === 'stop' ? 'stop' : 'ignoto', certo: false, serve: '' };
+    const v = andamento({ ...pick, market: 'Corner', selection: s }, evento, sport, { ...p, corner: p.cartellini ?? null });
+    return { ...v, serve: v.serve.replace(/\b(1|un altro) corner/, '$1 cartellino').replace('corner', 'cartellini') };
+  }
   if (chiuso(pick.status)) return { stato: pick.status, certo: true, serve: '' };
   const fermo = (stato) => ({ stato, certo: false, serve: '' });
   if (!p || p.fase === 'pre') return fermo('attesa');

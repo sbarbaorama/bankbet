@@ -145,6 +145,7 @@ function cartaPartita(e) {
   const parziali = (lato) => (p?.parziali?.length ? `<i class="lv-par">${p.parziali.map((x, k) => `<span class="${gioco && k === p.parziali.length - 1 ? 'ora' : x[lato] > x[1 - lato] ? 'su' : ''}">${x[lato]}</span>`).join('')}</i>` : '');
   const note = [
     p?.corner != null && p.fase !== 'pre' ? `${p.corner} corner` : '',
+    p?.cartellini != null && e.picks?.some(({ pick }) => /cartellin/i.test(`${pick.market} ${pick.selection}`)) ? `${p.cartellini} cartellini (il rosso vale 2)` : '',
     p?.finale && p.novanta ? `al 90': ${p.punti.join('-')}` : '',
     p && !p.novanta ? 'andata ai supplementari: controlla il risultato al 90\'' : '',
     p?.fonte === 'vm' && gioco ? (p.vecchia ? `ultimo dato delle ${p.letta}` : `dalla VM, letto alle ${p.letta}`) : '',
