@@ -40,3 +40,23 @@ test('in riga: loghi, oppure il pallone se non ce n\'è nessuno', () => {
   assert.equal(r.v['--foglio'], undefined);
   assert.equal(L.numero('Calcio', 'Rangers'), null);
 });
+
+test('i loghi fatti a mano in Pronos vincono, anche nelle coppe, e si tolgono', () => {
+  L.impostaMiei({ 'volley|padova|superlega': { maglia: { c1: '#112233', sponsor: '<b>' } }, 'volley|monza|superlega': { img: 'data:image/webp;base64,AAAA' }, 'calcio|rangers|primera': { img: 'data:image/png;base64,AAAA' }, 'volley|falsa|x': { img: '"><script>' } });
+  assert.ok(L.scegli('Pallavolo', 'PADOVA', '🇮🇹 SuperLega (IT)', dati).mio);
+  assert.ok(L.scegli('Pallavolo', 'Padova', 'CEV Cup', dati).mio);
+  assert.deepEqual(L.scegli('Calcio', 'Rangers', 'Premiership', dati), { club: 12 });
+  assert.equal(L.scegli('Calcio', 'Padova', '', dati), null);
+  assert.equal(L.scegli('Pallavolo', 'Falsa', 'x', dati), null);
+  const riga = L.gruppo([{ sport: 'Pallavolo', evento: 'Padova - Monza', comp: 'SuperLega' }]);
+  assert.match(riga, /logo maglia/);
+  assert.match(riga, /#112233/);
+  assert.match(riga, /logo mio/);
+  assert.ok(!riga.includes('<b>'));
+  assert.equal(L.scegli('Pallavolo', 'Kioene PD', 'SuperLega', dati), null);
+  L.impostaAlias({ 'volley|🇮🇹 superlega (it)|kioene pd': { lega: 'SuperLega', squadra: 'Padova' }, 'volley||altra': null });
+  assert.ok(L.scegli('Pallavolo', 'Kioene PD', 'SuperLega', dati).mio);
+  L.impostaAlias(null);
+  L.impostaMiei(null);
+  assert.equal(L.scegli('Pallavolo', 'Padova', '', dati), null);
+});
