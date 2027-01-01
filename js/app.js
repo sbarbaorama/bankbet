@@ -11,6 +11,7 @@ import * as SGN from './segnali.js';
 import * as LAB from './laboratorio.js';
 import * as LV from './live.js';
 import * as LG from './loghi.js';
+import * as AR from './arrivi.js';
 import { sportDi } from './diretta.js';
 import { lineChart, barChart, multiLineChart } from './chart.js';
 
@@ -1252,14 +1253,39 @@ function openPaste(initial = '') {
 }
 
 // Link "#new?..." dai bot e testo condiviso da Android (share target): apre il modulo già compilato.
-function handleIncoming() {
+// Con un modulo già aperto la scommessa aspetta, così non si perde quello che si sta scrivendo.
+const inAttesa = [];
+const moduloAperto = () => dialog.open && !!dlgForm.querySelector('input, select, textarea');
+function arrivata(apri) {
+  if (!moduloAperto()) { apri(); return; }
+  inAttesa.push(apri);
+  avvisoAttesa();
+}
+function avvisoAttesa() {
+  dlgForm.querySelector('#inAttesa')?.remove();
+  if (!inAttesa.length || !moduloAperto()) return;
+  dlgForm.querySelector('.dlg-head').insertAdjacentHTML('afterend', `<div class="alert" id="inAttesa" role="status">${inAttesa.length === 1 ? "Un'altra scommessa è in attesa" : `Altre ${inAttesa.length} scommesse sono in attesa`}: ${inAttesa.length === 1 ? 'si apre' : 'si aprono'} quando salvi o chiudi questa.</div>`);
+}
+dialog.addEventListener('close', () => {
+  if (dialog.open || !inAttesa.length) return;
+  inAttesa.shift()();
+  avvisoAttesa();
+});
+// Link ricevuto mentre l'app è già aperta (js/arrivi.js).
+function apriLink(url) {
+  const h = AR.hashDi(url);
+  if (h.startsWith('#new?')) { arrivata(() => openSignal(SG.fromParams(new URLSearchParams(h.slice(5))))); return; }
+  const q = new URL(url).search;
+  if (q) { if (!handleIncoming(q)) render(); } else if (h && h !== location.hash) location.hash = h;
+}
+function handleIncoming(cerca = location.search) {
   const h = location.hash;
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(cerca);
   if (h.startsWith('#new?')) {
     const preset = SG.fromParams(new URLSearchParams(h.slice(5)));
     history.replaceState(null, '', location.pathname + '#home');
     render();
-    openSignal(preset);
+    arrivata(() => openSignal(preset));
     return true;
   }
   const shared = [q.get('title'), q.get('text'), q.get('url')].filter(Boolean).join('\n');
@@ -1267,7 +1293,7 @@ function handleIncoming() {
     history.replaceState(null, '', location.pathname + (h || '#home'));
     render();
     const found = SG.parseText(shared);
-    if (found.length === 1) openSignal(found[0]); else openPaste(shared);
+    arrivata(() => (found.length === 1 ? openSignal(found[0]) : openPaste(shared)));
     return true;
   }
   return false;
@@ -2477,6 +2503,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 window.addEventListener('appinstalled', () => {
   installEvt = null;
+  try { localStorage.setItem('bankbet.apertura', 'app'); } catch { /* memoria non disponibile */ }
   toast('BankBet installata: la trovi tra le app del dispositivo');
   if (current() === 'settings') render();
 });
@@ -2573,6 +2600,7 @@ LAB.init({
   rerender: () => { if (current() === 'signals' || current() === 'settings') render(); },
 });
 applyTheme();
+AR.init({ apri: apriLink, app: isStandalone() });
 if (!handleIncoming()) render();
 caricaLoghi();
 if (current() !== 'signals') SGN.load();     // solo per il pallino dei segnali nuovi
