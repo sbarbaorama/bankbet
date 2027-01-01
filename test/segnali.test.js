@@ -117,3 +117,30 @@ test('Feed: ogni segnale ha giorno e ora, prima e dopo la partita', async () => 
   assert.match(html, /In arrivo · 1 in attesa/);
   assert.ok(html.includes(`${ieri.slice(8)}/${ieri.slice(5, 7)} 21:15`));
 });
+
+const tc = (id, ref, quando, minuto, extra = {}) => ({ id, ref, progetto: 'totalcorner', tipo: 'segnale', sport: 'Calcio', quando, giorno: quando.slice(0, 10),
+  evento: `Casa ${ref} - Fuori`, comp: 'Serie B', info: 'Favorita che spinge', minuto, tempo: '2T', acceso: false, chiusura: 'spento', risultato: '1-1', finita: true,
+  scelte: [{ chiave: 'over', etichetta: 'Over 0.5', esito: 'won' }, { chiave: 'vittoria', etichetta: 'Vince', esito: 'lost' }], ...extra });
+
+test('un segnale TotalCorner riacceso è una riga sola e si conta una volta', async () => {
+  const g = new Date().toLocaleDateString('sv-SE');
+  // ordine sparso: vale l'ora, non la posizione
+  const html = await mostra('feed', { totalcorner: { pronostici: [tc('tc2', 'tc:1', `${g}T21:27`, 69), tc('tc3', 'tc:2', `${g}T18:00`, 50), tc('tc1', 'tc:1', `${g}T21:05`, 47)] } });
+  assert.equal(html.split('Casa tc:1 - Fuori').length - 1, 1);
+  assert.match(html, /riacceso al 69&#39;/);
+  assert.match(html, /21:05/);
+  assert.match(html, /2 su 4 centrati/);
+  assert.match(html, /TotalCorner 2</);
+});
+
+test('mentre è riacceso resta la card live con il minuto di adesso', async () => {
+  const g = new Date().toLocaleDateString('sv-SE');
+  const aperto = [{ chiave: 'over', etichetta: 'Over 0.5', esito: null }];
+  const html = await mostra('feed', { totalcorner: { pronostici: [
+    tc('tc1', 'tc:1', `${g}T21:05`, 47, { scelte: aperto, risultato: null, finita: false }),
+    tc('tc2', 'tc:1', `${g}T21:27`, 69, { scelte: aperto, risultato: null, finita: false, acceso: true, chiusura: null })] } });
+  assert.equal(html.split('Casa tc:1 - Fuori').length - 1, 1);
+  assert.match(html, /Live ora/);
+  assert.match(html, /69' 2T/);
+  assert.match(html, /data-id="tc2"/);
+});

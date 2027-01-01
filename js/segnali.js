@@ -166,7 +166,34 @@ function allItems() {
     if (k === 'mercati') continue;
     for (const p of sec?.pronostici || []) out.push({ ...p, progetto: p.progetto || k });
   }
-  return out;
+  return unisciRiaccesi(out);
+}
+
+// Un segnale TotalCorner spento e poi riacceso arriva dalla VM come due pronostici della stessa
+// partita: resta solo l'ultimo (ha il minuto e lo stato attuali), con tutte le accensioni in ordine.
+export function unisciRiaccesi(items) {
+  const per = new Map();
+  for (const p of items) {
+    if (p.progetto !== 'totalcorner' || !p.ref) continue;
+    if (!per.has(p.ref)) per.set(p.ref, []);
+    per.get(p.ref).push(p);
+  }
+  const ultimo = new Map();
+  for (const [ref, l] of per) {
+    if (l.length < 2) continue;
+    l.sort((a, b) => (a.quando || '').localeCompare(b.quando || ''));
+    ultimo.set(ref, { ...l.at(-1), accensioni: l.map((p) => ({ quando: p.quando, minuto: p.minuto })) });
+  }
+  return items.flatMap((p) => {
+    const u = p.progetto === 'totalcorner' && ultimo.get(p.ref);
+    return !u ? [p] : u.id === p.id ? [u] : [];
+  });
+}
+
+// "riacceso al 69'" (niente se il segnale si è acceso una volta sola).
+export function riaccesoTesto(item) {
+  const m = (item.accensioni || []).slice(1).map((a) => a.minuto).filter((x) => x != null);
+  return m.length ? `riacceso al ${m.map((x) => `${x}'`).join(' e ')}` : '';
 }
 
 // Una scelta è "registrata" se in BankBet c'è già una scommessa con lo stesso riferimento e la stessa
@@ -288,6 +315,7 @@ function itemCard(item, bets) {
     const score = item.risultato || (item.gol ? 'gol' : '0-0');
     const right = `${ggmm(item.giorno)} · ${esc(item.minuto ?? '–')}' ${esc(item.tempo || '')} · ${esc(score)}`;
     const bits = [];
+    if (riaccesoTesto(item)) bits.push(`segnale ${esc(riaccesoTesto(item))}`);
     if (!live && item.chiusura) bits.push(`segnale ${esc(item.chiusura)}`);
     if (item.gol) bits.push(`gol ${esc(item.gol.squadra)} al ${esc(item.gol.minuto)}'`);
     return `<article class="sg-card${live ? ' live' : ''}">
@@ -328,7 +356,7 @@ function closedRow(item, bets) {
   let detail;
   let right;
   if (item.progetto === 'totalcorner') {
-    detail = `TC ${item.scelte.length === 1 ? esc(item.scelte[0].etichetta) : `${item.scelte.length} scelte`}`;
+    detail = `TC ${item.scelte.length === 1 ? esc(item.scelte[0].etichetta) : `${item.scelte.length} scelte`}${riaccesoTesto(item) ? ` · ${esc(riaccesoTesto(item))}` : ''}`;
     right = `${item.scelte.map((x) => { const e = ESITO[x.esito]; return `<span class="${e ? e[1] : 'muted'}" title="${esc(x.etichetta)}">${e ? e[0] : '·'}</span>`; }).join(' ')}${item.risultato ? ` <span class="muted">${esc(item.risultato)}</span>` : ''}`;
   } else {
     const q = c.quota_agg || c.quota;
@@ -337,7 +365,7 @@ function closedRow(item, bets) {
     right = e ? `<span class="${e[1]}">${e[0]}${item.risultato ? ` ${esc(item.risultato)}` : ` ${e[2]}`}</span>` : '<span class="muted">in corso</span>';
   }
   const reg = item.scelte.some((x) => isRegistered(x, bets));
-  return `<div class="sg-row"><span class="sg-row-l">${projDot(item.progetto)}<span class="mono muted">${esc(quandoTesto(item))}</span>${loghiDi(item)}<b>${esc(item.evento)}</b> <span class="muted">· ${detail}</span>${reg ? ' <span class="sg-mine" title="registrata in BankBet">●</span>' : ''}</span><span class="sg-row-r">${right}</span></div>`;
+  return `<div class="sg-row"><span class="sg-row-l">${projDot(item.progetto)}<span class="mono muted">${esc(quandoTesto(item.accensioni ? { ...item, quando: item.accensioni[0].quando } : item))}</span>${loghiDi(item)}<b>${esc(item.evento)}</b> <span class="muted">· ${detail}</span>${reg ? ' <span class="sg-mine" title="registrata in BankBet">●</span>' : ''}</span><span class="sg-row-r">${right}</span></div>`;
 }
 
 const label = (l, r = '') => `<div class="sg-label"><span>${l}</span>${r ? `<span>${r}</span>` : ''}</div>`;
@@ -449,7 +477,7 @@ function renderRend() {
         const p = s.chiusi ? Math.round((s.centrati / s.chiusi) * 100) : null;
         return `<div class="sg-bar"><span>${esc(s.etichetta)}</span><span class="bar" role="img" aria-label="${p ?? 0}% centrati"><span style="width:${p ?? 0}%;background:${meta.color}"></span></span><b class="big-num">${pct(p)}</b><small class="muted">${s.centrati}/${s.chiusi}</small></div>`;
       }).join('');
-      return `<div class="card stack">${head}<div class="hint"><b>${r.segnali}</b> segnali · % centrati per scelta (i segnali non hanno quota live)</div>${rows || '<div class="hint">Nessun segnale chiuso.</div>'}</div>`;
+      return `<div class="card stack">${head}<div class="hint"><b>${r.partite ?? r.segnali}</b> ${r.partite == null ? 'segnali' : 'partite'} · % centrati per scelta (i segnali non hanno quota live)</div>${rows || '<div class="hint">Nessun segnale chiuso.</div>'}</div>`;
     }
     if (k === 'volleybet') {
       const hitV = r.chiusi ? Math.round((r.centrati / r.chiusi) * 100) : null;
