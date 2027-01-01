@@ -97,7 +97,7 @@ export function logo(sport, squadra, comp, altro = '') {
   return !x ? `<svg class="logo" viewBox="2 2 20 20" aria-hidden="true"><path d="${SAGOMA[codice(sport)] || SAGOMA.calcio}"/></svg>` : segno(x);
 }
 
-const TONDO = '<svg class="pallone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v4a3 3 0 0 0 0 6v4H4v-4a3 3 0 0 0 0-6z"/><path d="M14 5.5v2.2M14 11v2.2M14 16.5v2"/></svg>';
+const TONDO = '<svg class="pallone" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v4a3 3 0 0 0 0 6v4H4v-4a3 3 0 0 0 0-6z"/><path d="M14 5.5v2.2M14 11v2.2M14 16.5v2"/></svg>';
 export const pallone = (sport) => (codice(sport) ? `<img class="pallone" src="img/pallone-${codice(sport)}.webp" alt="" width="28" height="28">` : TONDO);
 
 // I loghi di un elenco di partite [{ sport, evento, comp }] in una riga: al massimo due partite (quattro loghi).
