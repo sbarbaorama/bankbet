@@ -2439,6 +2439,7 @@ async function runSync(verbose = false) {
   try {
     const r = await sync.sync();
     caricaLoghi();
+    caricaMiei();
     updateSyncBtn();
     if (verbose) toast(r.pulled || r.pushed ? 'Sincronizzato ✓' : 'Già aggiornato ✓');
   } catch (e) {
@@ -2465,7 +2466,7 @@ store.onChange(({ fromSync }) => {
 dialog.addEventListener('close', () => render());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && sync.getConfig().auto) runSync(false);
-  if (document.visibilityState === 'visible') caricaLoghi();
+  if (document.visibilityState === 'visible') { caricaLoghi(); caricaMiei(); }
 });
 window.addEventListener('online', () => sync.getConfig().auto && runSync(false));
 
@@ -2490,6 +2491,32 @@ async function caricaLoghi() {
     const testo = r.data ? JSON.stringify(r.data) : r.same ? await (await cache.match(LG.FILE_LOGHI)).text() : '';
     if (testo) await cache?.put(LG.FILE_LOGHI, new Response(testo, { headers: { 'X-Giorno': oggi, 'X-Etag': r.etag || nota?.headers.get('X-Etag') || '' } }));
   } catch { loghiDel = nota ? 'prima' : ''; } // senza rete restano quelli di ieri, o le maglie neutre
+}
+
+// Quelli fatti a mano in Pronos (e i nomi abbinati) si ricontrollano a ogni sincronizzazione: se un file non è cambiato GitHub non lo rimanda.
+const FATTI_A_MANO = [[LG.FILE_MIEI, LG.impostaMiei], [LG.FILE_ALIAS, LG.impostaAlias]];
+let mieiPronti = false, mieiInCorso = false;
+async function caricaMiei() {
+  const cfg = sync.getConfig();
+  if (mieiInCorso || !sync.isConfigured(cfg)) return;
+  mieiInCorso = true;
+  let nuovo = false;
+  const cache = await globalThis.caches?.open(CACHE_LOGHI).catch(() => null);
+  for (const [file, imposta] of FATTI_A_MANO) {
+    try {
+      const nota = await cache?.match(file), etag = nota?.headers.get('X-Etag') || null;
+      if (nota && !mieiPronti) { imposta(await nota.json()); nuovo = true; }
+      if (!navigator.onLine) continue;
+      const r = await sync.fetchFile(cfg, file, etag);
+      if (r.data) {
+        imposta(r.data); nuovo = true;
+        await cache?.put(file, new Response(JSON.stringify(r.data), { headers: { 'X-Etag': r.etag || '' } }));
+      } else if (r.missing && nota) { imposta(null); nuovo = true; await cache.delete(file); }
+    } catch { /* senza rete restano quelli dell'ultima volta */ }
+  }
+  mieiPronti = true;
+  mieiInCorso = false;
+  if (nuovo && !dialog.open) render();
 }
 
 // ---------- Installazione come app ----------
@@ -2603,6 +2630,7 @@ applyTheme();
 AR.init({ apri: apriLink, app: isStandalone() });
 if (!handleIncoming()) render();
 caricaLoghi();
+caricaMiei();
 if (current() !== 'signals') SGN.load();     // solo per il pallino dei segnali nuovi
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && current() !== 'signals') SGN.load();

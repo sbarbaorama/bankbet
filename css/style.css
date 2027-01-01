@@ -187,10 +187,12 @@ main { max-width: 1360px; margin: 0 auto; padding: 0 14px; outline: none; }
 /* ---------- Loghi delle squadre: ritagliati dal foglio del repository privato (js/loghi.js) ---------- */
 .logo { display: block; flex: none; width: var(--m, 26px); height: var(--m, 26px); }
 .logo.vero { background: var(--foglio) calc(var(--x) * var(--m, 26px) * -1) calc(var(--y) * var(--m, 26px) * -1) / calc(var(--colonne) * var(--m, 26px)) auto no-repeat; }
-svg.logo path { fill: var(--maglia); stroke: color-mix(in srgb, var(--text) 45%, transparent); stroke-width: .7; stroke-linejoin: round; }
+svg.logo:not(.maglia) path { fill: var(--maglia); stroke: color-mix(in srgb, var(--text) 45%, transparent); stroke-width: .7; stroke-linejoin: round; }
+.logo.mio img { display: block; width: 100%; height: 100%; object-fit: contain; }
+svg.logo.maglia { font-family: var(--font); overflow: visible; }
 /* di notte un fondo chiaro, altrimenti i loghi neri (Juventus, Tottenham) sparirebbero */
-:root[data-theme="dark"] .logo.vero { background-color: #f7e3da; border-radius: 22%; box-shadow: 0 0 0 2px #f7e3da; }
-@media (prefers-color-scheme: dark) { :root[data-theme="auto"] .logo.vero { background-color: #f7e3da; border-radius: 22%; box-shadow: 0 0 0 2px #f7e3da; } }
+:root[data-theme="dark"] :is(.logo.vero, .logo.mio) { background-color: #f7e3da; border-radius: 22%; box-shadow: 0 0 0 2px #f7e3da; }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] :is(.logo.vero, .logo.mio) { background-color: #f7e3da; border-radius: 22%; box-shadow: 0 0 0 2px #f7e3da; } }
 .loghi { display: inline-flex; flex: none; gap: 6px; vertical-align: middle; }
 .loghi .pallone { width: 26px; height: 26px; }
 .pallone { flex: none; object-fit: contain; }
