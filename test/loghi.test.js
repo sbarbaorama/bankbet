@@ -60,3 +60,7 @@ test('i loghi fatti a mano in Pronos vincono, anche nelle coppe, e si tolgono', 
   L.impostaMiei(null);
   assert.equal(L.scegli('Pallavolo', 'Padova', '', dati), null);
 });
+
+test('il simbolo dello sport ha sempre una misura, anche senza sport: altrimenti riempie la scheda', () => {
+  for (const s of ['Calcio', 'Tennis', '', undefined]) assert.match(L.pallone(s), /width="28" height="28"/);
+});
