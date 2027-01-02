@@ -8,6 +8,7 @@
 //   - Calibrazione: probabilità previste contro centrate e soglie del config.ini. Una modifica diventa una
 //     richiesta richieste/cfg-<id>.json: la VM la applica entro 2 minuti e ripubblica il laboratorio.
 
+import { fmtOdds } from './calc.js';
 import { gruppo } from './loghi.js';
 import * as sync from './sync.js';
 
@@ -151,10 +152,10 @@ export function liveStake(ctx, odds, existingStake = 0, conto = '') {
   const calo = r.recente && r.recente.n >= 10 && r.recente.p < r.p_min ? ` · ultima settimana ${nf(r.recente.p, 0)}%: in calo` : '';
   const warn = (altra ? ' · hai già una scelta su questo segnale: dipende dallo stesso gol' : '') + calo;
   const q = liveQuote(lab, r);
-  if (!(odds > 1)) return { amount: null, text: `Inserisci la quota: ${base}. Si gioca da ${nf(q.da, 2)} (1 u), da ${nf(q.due, 2)} 2 u${warn}` };
+  if (!(odds > 1)) return { amount: null, text: `Inserisci la quota: ${base}. Si gioca da ${fmtOdds(q.da)} (1 u), da ${fmtOdds(q.due)} 2 u${warn}` };
   const valore = (r.p_min / 100) * odds;
   const u = valore >= f.fascia_2 ? 2 : valore >= f.fascia_15 ? 1.5 : valore >= f.fascia_1 ? 1 : 0;
-  if (!u) return { amount: null, text: `Valore ${nf(valore, 2)}: non giocare (${base}, serve quota ${nf(q.da, 2)} o più)${warn}` };
+  if (!u) return { amount: null, text: `Valore ${nf(valore, 2)}: non giocare (${base}, serve quota ${fmtOdds(q.da)} o più)${warn}` };
   const step = opt.round > 0 ? +opt.round : 0.01;
   let amount = Math.max(step, Math.round((u * p.unit) / step) * step);
   let note = '';
