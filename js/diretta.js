@@ -432,6 +432,7 @@ export function daSeguire(bets, adesso = new Date()) {
 }
 
 // Dalle scommesse alle partite: ognuna una volta sola, con i pronostici giocati e in quante schedine stanno.
+// peso = il gruppo, dall'alto in basso: 0 in gioco, 1 da giocare, 2 rinviata o sospesa, 3 in gioco ma con ogni pronostico gia' preso o perso, 4 finita.
 export function perPartita(valutate) {
   const m = new Map();
   for (const v of valutate) for (const g of v.gambe) {
@@ -444,7 +445,8 @@ export function perPartita(valutate) {
       else { x.bets.add(v.bet.id); x.prova &&= !!v.bet.prova; if (live.certo && !x.live.certo) x.live = live; }
     }
   }
-  const peso = (e) => (e.partita?.fase === 'gioco' ? 0 : !e.partita || e.partita.fase === 'pre' ? ([...e.picks.values()].every((x) => x.live.certo) ? 3 : 1) : e.partita.fase === 'stop' ? 2 : 3);
+  const decisa = (e) => [...e.picks.values()].every((x) => x.live.certo);
+  const peso = (e) => (e.partita?.fase === 'gioco' ? (decisa(e) ? 3 : 0) : !e.partita || e.partita.fase === 'pre' ? (decisa(e) ? 4 : 1) : e.partita.fase === 'stop' ? 2 : 4);
   return [...m.values()].map((e) => ({ ...e, peso: peso(e), picks: [...e.picks.values()] }))
-    .sort((a, b) => a.peso - b.peso || (a.peso === 3 ? -1 : 1) * ((a.inizio || Infinity) - (b.inizio || Infinity) || 0) || a.evento.localeCompare(b.evento));
+    .sort((a, b) => a.peso - b.peso || (a.peso === 4 ? -1 : 1) * ((a.inizio || Infinity) - (b.inizio || Infinity) || 0) || a.evento.localeCompare(b.evento));
 }
