@@ -95,6 +95,16 @@ test('daSeguire e perPartita: la stessa partita una volta sola', () => {
   assert.deepEqual(p.map((e) => [e.evento, e.peso, e.picks.map((x) => x.bets.size)]), [['Inter - Milan', 0, [2, 1]], ['Napoli - Torino', 1, [1]]]);
 });
 
+test('perPartita: in gioco ma con tutto gia\' preso o perso va sotto quelle aperte, prima delle finite', () => {
+  const g = (id, casa, punti, fine) => ev(id, casa, 'Ospite', sera, fine ? 'STATUS_FULL_TIME' : 'STATUS_SECOND_HALF', fine ? 'post' : 'in', "60'", 2, punti);
+  const l = calcio(g('1', 'Lecce', [2, 0]), g('2', 'Cagliari', [1, 0]), g('3', 'Verona', [1, 1]), g('4', 'Udinese', [0, 0], true));
+  const s = (id, casa, market, selection) => D.valuta({ ...base, id, event: `${casa} - Ospite`, market, selection, odds: 2 }, l);
+  const p = (...v) => D.perPartita(v).map((e) => [e.evento.split(' - ')[0], e.peso]);
+  const o = 'Over/Under', gg = 'Goal/No Goal';
+  assert.deepEqual(p(s('a', 'Udinese', o, 'Over 1.5'), s('b', 'Lecce', o, 'Over 1.5'), s('c', 'Verona', gg, 'No Goal'), s('d', 'Cagliari', o, 'Over 1.5')), [['Cagliari', 0], ['Lecce', 3], ['Verona', 3], ['Udinese', 4]]);
+  assert.deepEqual(p(s('b', 'Lecce', o, 'Over 1.5'), s('e', 'Lecce', gg, 'Goal')), [['Lecce', 0]]); // un pronostico ancora aperto la tiene in alto
+});
+
 const vb = (stato, set, punti, extra = {}) => D.daVolley({ aggiornato: '2026-12-29 20:00', ogni: 2, partite: [{ id: '10', quando: '2026-12-29 19:00', partita: 'Modena - Trento', stato, set, punti, letta: '20:00', ...extra }] }, new Date(2026, 11, 29, 20, 5).getTime())[0];
 test('pallavolo: set, handicap, totali e risultato esatto', () => {
   const v = (selection, p, market = '') => { const a = D.andamento({ market, selection }, 'Modena - Trento', 'Pallavolo', p); return [a.stato, a.serve].filter(Boolean).join(' | '); };

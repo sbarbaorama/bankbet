@@ -223,7 +223,7 @@ export function render(view) {
     </div>
     <div class="seg lv-vista" role="group" aria-label="Cosa mostrare">${[['partite', 'Partite'], ['schedine', 'Schedine']].map(([k, l]) => `<button type="button" class="${ui.vista === k ? 'on' : ''}" data-action="live-vista" data-vista="${k}" aria-pressed="${ui.vista === k}">${l}</button>`).join('')}</div>
     <div class="lv-cols" data-vista="${ui.vista}">
-      <div class="lv-partite stack">${gruppo('In gioco', eventi.filter((e) => e.peso === 0), cartaPartita)}${gruppo('Da giocare', eventi.filter((e) => e.peso === 1), cartaPartita)}${gruppo('Rinviate o sospese', eventi.filter((e) => e.peso === 2), cartaPartita)}${gruppo('Finite', eventi.filter((e) => e.peso === 3), cartaPartita)}</div>
+      <div class="lv-partite stack">${gruppo('In gioco', eventi.filter((e) => e.peso === 0), cartaPartita)}${gruppo('Da giocare', eventi.filter((e) => e.peso === 1), cartaPartita)}${gruppo('Rinviate o sospese', eventi.filter((e) => e.peso === 2), cartaPartita)}${gruppo('Già decise, ancora in gioco', eventi.filter((e) => e.peso === 3), cartaPartita)}${gruppo('Finite', eventi.filter((e) => e.peso === 4), cartaPartita)}</div>
       <div class="lv-schedine stack">${gruppo('Schedine aperte', aperte, cartaBet)}${gruppo('Schedine decise', decise, cartaBet)}${gruppo('Di prova, senza soldi veri', prove, cartaBet)}</div>
     </div>
     <p class="hint">${deps.chiusura}</p>`
