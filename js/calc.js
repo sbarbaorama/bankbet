@@ -16,6 +16,12 @@ export function round2(x) {
   return Math.round((x + Number.EPSILON) * 100) / 100;
 }
 
+// Le quote hanno fino a 3 decimali (1,855), gli importi 2. Si scrivono con 2 decimali, o 3 quando il terzo serve.
+export function round3(x) {
+  return Math.round((x + Number.EPSILON) * 1000) / 1000;
+}
+export const fmtOdds = (o) => round3(+o || 0).toFixed(3).replace(/0$/, '').replace('.', ',');
+
 // Incasso "da quota" di una scommessa vinta o mezza vinta (senza bonus).
 // Per una freebet l'incasso è solo la vincita netta: la puntata non torna.
 export function standardPayout(b) {

@@ -345,7 +345,7 @@ window.addEventListener('hashchange', () => { if (handleIncoming()) return; rend
 
 // ---------- HOME ----------
 const PERIODS = [['7', '7G', 7], ['30', '30G', 30], ['90', '3M', 90], ['365', 'Anno', 365], ['all', 'Tutto', 0]];
-const fmtOdds = (o) => (+o || 0).toFixed(2).replace('.', ',');
+const { fmtOdds } = C;
 const STRAT_LABEL = { flat: 'Flat', kelly: 'Kelly', units: 'Unità', target: 'Profitto fisso', masaniello: 'Masaniello', cycle: 'Ciclo', piano: 'Piano', live: 'Live' };
 
 function profitBetween(from, bets = store.get().bets) {
@@ -1031,7 +1031,7 @@ function openBet(id, preset = {}) {
       date: fd.date || today(), sport: choiceValue(fd, 'sport'), competition: fd.competition.trim(),
       event: fd.event.trim() || (legs.length ? legs.map((l) => l.event || l.selection).filter(Boolean).join(' + ') : sistema ? `Sistema (${sistema.partite.length} partite)` : ''),
       market: sistema ? 'Sistema' : legs.length ? 'Multipla' : choiceValue(fd, 'market'), selection: sistema ? SIS.descrizione(sistema) : legs.length ? `${legs.length} selezioni` : fd.selection.trim(), bookmaker: choiceValue(fd, 'bookmaker'),
-      odds: sistema ? C.round2(odds) : legs.length ? C.round2(C.legsOdds(legs)) : odds, stake: C.round2(stake), prob: num(fd.prob) || '', closingOdds: sistema ? '' : existing?.closingOdds ?? '',
+      odds: sistema ? C.round2(odds) : legs.length ? C.round3(C.legsOdds(legs)) : odds, stake: C.round2(stake), prob: num(fd.prob) || '', closingOdds: sistema ? '' : existing?.closingOdds ?? '',
       strategy: fd.strategy, masanielloId: fd.strategy === 'masaniello' ? fd.masanielloId : '',
       cycleId: fd.strategy === 'cycle' ? fd.cycleId : '', confidence: fd.strategy === 'units' ? +fd.confidence || 1 : '',
       status: fd.status,
@@ -1094,7 +1094,7 @@ function openBet(id, preset = {}) {
       const legs = readLegs(f);
       if (legs.length) {
         const tot = C.legsOdds(legs);
-        if (tot > 1) f.odds.value = String(C.round2(tot)).replace('.', ',');
+        if (tot > 1) f.odds.value = String(C.round3(tot)).replace('.', ',');
         if (fd.status !== 'cashout') f.status.value = C.legsStatus(legs);
       }
     }
@@ -1204,7 +1204,7 @@ function quickSaveBet(p) {
     event: p.event || legs.map((l) => l.event || l.selection).filter(Boolean).join(' + '),
     market: legs.length ? 'Multipla' : p.market || '', selection: legs.length ? `${legs.length} selezioni` : p.selection || '',
     bookmaker: p.bookmaker || d.settings.lastBookmaker || defaultOf('bookmakers'),
-    odds: C.round2(p.odds), stake: C.round2(p.stake), prob: p.prob || '', closingOdds: '',
+    odds: C.round3(p.odds), stake: C.round2(p.stake), prob: p.prob || '', closingOdds: '',
     strategy: p.strategy || 'piano', masanielloId: '', cycleId: '', confidence: '', status: 'pending', payout: '', settledDate: '',
     tags: p.tags || '', notes: p.notes || '', freebet: false, legs, source: p.source || '', ref: p.ref || '',
   };
@@ -1516,7 +1516,7 @@ function toolValue(el) {
     if (odds.length >= 2) {
       const r = C.overround(odds);
       out.innerHTML = `<table><tr><th>Esito</th><th>Quota</th><th>Prob. equa</th><th>Quota equa</th></tr>
-        ${odds.map((o, i) => `<tr><td>${i + 1}</td><td>${o.toFixed(2)}</td><td>${pct(r.fair[i])}</td><td>${(1 / r.fair[i]).toFixed(2)}</td></tr>`).join('')}
+        ${odds.map((o, i) => `<tr><td>${i + 1}</td><td>${fmtOdds(o)}</td><td>${pct(r.fair[i])}</td><td>${fmtOdds(1 / r.fair[i])}</td></tr>`).join('')}
         <tr><td colspan="3">Margine (aggio)</td><td><strong>${pct(r.margin, 2)}</strong></td></tr></table>`;
     } else out.innerHTML = '';
     const o = num($('#eO').value), p = num($('#eP').value) / 100, s = num($('#eS').value);
@@ -1525,7 +1525,7 @@ function toolValue(el) {
       const ev = p * o - 1;
       eo.innerHTML = `<table>
         <tr><td>Prob. implicita</td><td>${pct(1 / o)}</td></tr>
-        <tr><td>Quota equa per te</td><td>${(1 / p).toFixed(2)}</td></tr>
+        <tr><td>Quota equa per te</td><td>${fmtOdds(1 / p)}</td></tr>
         <tr><td>EV %</td><td class="${cls(ev)}"><strong>${pct(ev)}</strong></td></tr>
         ${s > 0 ? `<tr><td>EV in ${esc(store.get().settings.currency)}</td><td class="${cls(ev)}">${signed(ev * s)}</td></tr>` : ''}
       </table>`;
@@ -1556,7 +1556,7 @@ function toolSurebet(el) {
     out.innerHTML = `
       <div class="${r.isArb ? 'alert' : 'hint'}" style="${r.isArb ? 'color:var(--pos);border-color:var(--pos)' : ''}">${r.isArb ? 'Surebet trovata ✓' : 'Nessun arbitraggio: il risultato è una perdita certa (dutching).'}</div>
       <table><tr><th>Esito</th><th>Quota</th><th>Puntata</th><th>Ritorno</th></tr>
-      ${odds.map((o, i) => `<tr><td>${'ABC'[i]}</td><td>${o.toFixed(2)}</td><td><strong>${money(r.stakes[i])}</strong></td><td>${money(r.stakes[i] * o)}</td></tr>`).join('')}
+      ${odds.map((o, i) => `<tr><td>${'ABC'[i]}</td><td>${fmtOdds(o)}</td><td><strong>${money(r.stakes[i])}</strong></td><td>${money(r.stakes[i] * o)}</td></tr>`).join('')}
       <tr><td colspan="3">Profitto</td><td class="${cls(r.profit)}"><strong>${signed(r.profit)} (${pct(r.roi, 2)})</strong></td></tr></table>`;
   });
 }
@@ -1698,7 +1698,7 @@ function simDefaults() {
   const d = store.get();
   const s = d.settings;
   const sum = C.summarize(d.bets);
-  const odds = sum.avgOdds > 1 ? C.round2(sum.avgOdds) : 2;
+  const odds = sum.avgOdds > 1 ? C.round3(sum.avgOdds) : 2;
   const p = sum.settled >= 50 ? C.round2(sum.winRate * 100) : C.round2(100 / odds + 2);
   return {
     bank: Math.max(100, Math.round(balances().balance)) || 1000, n: 500, odds, p, pEst: p, sims: 1000,
@@ -1718,7 +1718,7 @@ function toolSim(el) {
           <label class="field">Bankroll iniziale<input id="simBank" inputmode="decimal" value="${dec(v.bank)}"></label>
           <label class="field">Giocate per simulazione<input id="simN" inputmode="numeric" value="${v.n}"></label>
           <label class="field">Simulazioni<select id="simSims">${[500, 1000, 2000, 5000].map((x) => `<option ${+v.sims === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-          <label class="field">Quota media<input id="simOdds" inputmode="decimal" value="${dec(v.odds)}"></label>
+          <label class="field">Quota media<input id="simOdds" inputmode="decimal" value="${fmtOdds(v.odds)}"></label>
           <label class="field">Probabilità reale %<input id="simP" inputmode="decimal" value="${dec(v.p)}"></label>
           <label class="field">Probabilità stimata % (Kelly)<input id="simPEst" inputmode="decimal" value="${dec(v.pEst)}"></label>
           <label class="field">Puntata / unità base (% bankroll)<input id="simStake" inputmode="decimal" value="${dec(v.stakePct)}"></label>
@@ -1871,7 +1871,7 @@ function renderStats() {
         <div class="sub-tabs" style="margin-bottom:12px">${Object.entries(groups).map(([k, [l]]) => `<button class="btn small ${ui.statGroup === k ? 'primary' : ''}" data-action="stat-group" data-group="${k}">${l}</button>`).join('')}</div>
         ${rows.length ? `<div class="table-wrap" tabindex="0" role="region" aria-label="Tabella scorrevole"><table>
           <tr><th>${groups[ui.statGroup][0]}</th><th>N</th><th>Giocato</th><th>Profitto</th><th>Yield</th><th>Win%</th><th>Quota m.</th></tr>
-          ${rows.map((r) => `<tr><td>${esc(r.key)}</td><td>${r.settled}</td><td>${fmt(r.staked)}</td><td class="${cls(r.profit)}">${fmt(r.profit)}</td><td class="${cls(r.yield)}">${pct(r.yield)}</td><td>${pct(r.winRate, 0)}</td><td>${r.avgOdds ? r.avgOdds.toFixed(2) : '—'}</td></tr>`).join('')}
+          ${rows.map((r) => `<tr><td>${esc(r.key)}</td><td>${r.settled}</td><td>${fmt(r.staked)}</td><td class="${cls(r.profit)}">${fmt(r.profit)}</td><td class="${cls(r.yield)}">${pct(r.yield)}</td><td>${pct(r.winRate, 0)}</td><td>${r.avgOdds ? fmtOdds(r.avgOdds) : '—'}</td></tr>`).join('')}
         </table></div>` : '<div class="empty">Nessuna scommessa chiusa</div>'}
       </div>
     </div>`;

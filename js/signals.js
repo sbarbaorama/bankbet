@@ -6,6 +6,8 @@
 //     Sistema: sis=[{"e":evento,"q":inizio,"p":[{"m":mercato,"s":scelta,"o":quota,"x":1 se la quota e' stimata}]}] col=euro a colonna, su=partite in ogni colonna
 //     &ref=tc:12345   riferimento della partita (bw:, tc:, bb:, vb:, pp:; nelle multiple anche per selezione): serve alla VM per chiudere da sola la scommessa
 
+import { round3 } from './calc.js';
+
 const clip = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const numOrEmpty = (s) => {
   const n = parseFloat(String(s ?? '').replace(',', '.'));
@@ -46,7 +48,7 @@ export function fromParams(params) {
       })).filter((l) => l.event || l.selection);
       if (legs.length >= 2) {
         preset.legs = legs;
-        if (!preset.odds && legs.every((l) => l.odds)) preset.odds = Math.round(legs.reduce((a, l) => a * l.odds, 1) * 100) / 100;
+        if (!preset.odds && legs.every((l) => l.odds)) preset.odds = round3(legs.reduce((a, l) => a * l.odds, 1));
       }
     }
   } catch { /* parametro non valido: ignorato */ }
@@ -114,7 +116,7 @@ export function parseText(raw) {
       const prob = (part.match(/probabilit[aà] stimata\s*([\d.,]+)%/) || [])[1];
       out.push({
         source: 'betwin', sport: 'Calcio', event: `Bolletta ${title}`, date: day,
-        odds: numOrEmpty(tot) || Math.round(legs.reduce((a, l) => a * (l.odds || 1), 1) * 100) / 100, prob: numOrEmpty(prob),
+        odds: numOrEmpty(tot) || round3(legs.reduce((a, l) => a * (l.odds || 1), 1)), prob: numOrEmpty(prob),
         legs: legs.map((l) => ({ event: l.event, market: marketOf(l.selection), selection: l.selection, odds: l.odds, status: 'pending' })),
         tags: 'betwin, bolletta', notes: `Orari: ${legs.map((l) => l.hour).filter(Boolean).join(', ')}`,
       });

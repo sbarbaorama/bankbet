@@ -10,6 +10,7 @@
 import { gruppo } from './loghi.js';
 import * as sync from './sync.js';
 import * as SG from './signals.js';
+import { fmtOdds } from './calc.js';
 import * as LAB from './laboratorio.js';
 import { raggruppa, senzaMercati } from './mercati.js';
 import { elenco } from './diretta.js';
@@ -295,7 +296,7 @@ function choiceButton(item, c, k, bets) {
   const main = c.chiave === 'vittoria' || (c.chiave === 'over' && !item.scelte.some((x) => x.chiave === 'vittoria'));
   const r = LAB.liveRate(state.laboratorio, item.info, c.chiave, item.minuto);
   const q = r ? LAB.liveQuote(state.laboratorio, r) : null;
-  const f2 = (x) => x.toFixed(2).replace('.', ',');
+  const f2 = fmtOdds;
   const da = q ? `da ${f2(q.da)}` : 'Registra';
   return `<button class="sg-choice${main ? ' main' : ''}" data-action="sg-reg" data-id="${esc(item.id)}" data-k="${k}"${q ? ` title="Centra ${Math.round(r.p_min)}% (prudente, su ${r.n} segnali): si gioca con quota da ${f2(q.da)} (1 unità), da ${f2(q.due)} 2 unità"` : ''}><span>${esc(c.etichetta)}</span><small>${da}</small></button>`;
 }
