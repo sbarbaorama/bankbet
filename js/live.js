@@ -5,7 +5,7 @@ import * as D from './diretta.js';
 
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/';
 const OGNI = 20000, LENTO = 120000, VM_OGNI = 60000;
-let deps = null;                 // { esc, money, fmtOdds, getBets, orario, sport, comp, rerender, isActive, statuses, contoSeg, leggiFile, chiusura } e, facoltativi, logo(sport, squadra, campionato) e immagine per la testata
+let deps = null;                 // { esc, money, fmtOdds, getBets, orario, sport, comp, rerender, isActive, statuses, contoSeg, leggiFile, chiusura } e, facoltativi, logo(sport, squadra, campionato), immagine per la testata e nota(e), un pulsante sotto l'orario
 let timer = null, corre = false;
 const fonti = new Map();         // chiave -> { partite, letto, errore }
 const vm = { 'live.json': { doc: null, letto: 0 }, 'live_volley.json': { doc: null, letto: 0 } };
@@ -152,7 +152,7 @@ function cartaPartita(e) {
     p ? '' : /pallavolo|volley/i.test(e.sport || '') ? (e.inizio < Date.now() ? 'la VM non ha ancora letto i punti' : 'i punti arrivano dalla VM quando la partita inizia') : e.sport && !/calcio|basket|misto/i.test(e.sport) ? 'per questo sport non c\'è la diretta: segna tu l\'esito' : !Number.isFinite(e.inizio) ? 'partita non trovata: controlla i nomi delle squadre' : e.inizio < Date.now() ? 'diretta non trovata: l\'esito arriva dalla VM' : '',
   ].filter(Boolean);
   return `<article class="lv-match ${e.picks ? '' : 'sola'} ${gioco ? 'gioco' : ''} ${nuovi.has(p?.id) ? 'gol' : ''}">
-    <div class="lv-stato"><b>${esc(stato || '–')}</b>${nuovi.has(p?.id) ? '<span class="lv-gol">GOL</span>' : ''}${e.giocata ? '<span class="lv-tua">giocata</span>' : ''}</div>
+    <div class="lv-stato"><b>${esc(stato || '–')}</b>${nuovi.has(p?.id) ? '<span class="lv-gol">GOL</span>' : ''}${e.giocata ? '<span class="lv-tua">giocata</span>' : ''}${deps.nota?.(e) || ''}</div>
     <div class="lv-squadre">
       <div><span>${conLogo(0)}</span>${parziali(0)}<b>${punti ? punti[0] : ''}</b></div>${ec ? `<small>${ec}</small>` : ''}
       <div><span>${conLogo(1)}</span>${parziali(1)}<b>${punti ? punti[1] : ''}</b></div>${eo ? `<small>${eo}</small>` : ''}
